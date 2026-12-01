@@ -1,4 +1,9 @@
 User-agent: *
 Allow: /
+Disallow: /dashboard.html
+Disallow: /login.html
+Disallow: /signup.html
+Disallow: /thank-you.html
+Disallow: /app.html
 
 Sitemap: https://cwsmultimediaconnect.co.zw/sitemap.xml

@@ -2,7 +2,7 @@
 (function () {
   var root = document.getElementById('healthBody'); if (!root) return;
   var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var PAGES = ['index.html', 'about.html', 'creativeconnect.html', 'work.html', 'pricing.html', 'contact.html', 'login.html', 'signup.html'];
+  var PAGES = ['index.html', 'about.html', 'studio.html', 'work.html', 'pricing.html', 'contact.html', 'login.html', 'signup.html'];
   var APIS = ['/api/health', '/api/config', '/api/session', '/api/posts', '/api/about'];
   var rep = null, live = null, timer = null;
   function dur(s) { var dd = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (dd ? dd + 'd ' : '') + (h ? h + 'h ' : '') + m + 'm'; }

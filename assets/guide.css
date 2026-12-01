@@ -1,5 +1,5 @@
 /* CWS Guide widget — themed through the site's CSS variables. */
-.cg-launch{position:fixed;right:14px;bottom:16px;z-index:200;display:inline-flex;align-items:center;gap:9px;padding:11px 16px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-weight:700;font-size:.78rem;cursor:pointer;box-shadow:var(--shadow);transition:transform .28s var(--ease),border-color .28s}
+.cg-launch{position:fixed;right:14px;bottom:16px;z-index:200;display:inline-flex;align-items:center;gap:9px;padding:11px 16px;border-radius:var(--radius);border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-weight:700;font-size:.78rem;cursor:pointer;box-shadow:var(--shadow);transition:transform .28s var(--ease),border-color .28s}
 .cg-launch:hover{transform:translateY(-3px);border-color:var(--accent)}
 .cg-launch[hidden],.cg-panel[hidden],.cg-invite[hidden]{display:none}
 .cg-dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
@@ -25,11 +25,11 @@
 .cg-bot{background:var(--surface-2);border:1px solid var(--border);align-self:flex-start;border-bottom-left-radius:2px}
 .cg-user{background:var(--accent);color:var(--accent-ink);align-self:flex-end;border-bottom-right-radius:2px}
 .cg-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
-.cg-links a{font-size:.74rem;font-weight:700;text-decoration:none;border:1px solid var(--accent);color:var(--accent);padding:5px 10px;border-radius:999px;transition:all .25s}
+.cg-links a{font-size:.74rem;font-weight:700;text-decoration:none;border:1px solid var(--accent);color:var(--accent);padding:5px 10px;border-radius:var(--radius);transition:all .25s}
 .cg-links a:hover{background:var(--accent);color:var(--accent-ink)}
 .cg-chips{display:flex;gap:6px;overflow-x:auto;padding:0 14px 10px;scrollbar-width:none}
 .cg-chips::-webkit-scrollbar{display:none}
-.cg-chips button{flex:none;border:1px solid var(--border-strong);background:transparent;border-radius:999px;padding:6px 12px;font-size:.74rem;cursor:pointer;white-space:nowrap}
+.cg-chips button{flex:none;border:1px solid var(--border-strong);background:transparent;border-radius:var(--radius);padding:6px 12px;font-size:.74rem;cursor:pointer;white-space:nowrap}
 .cg-chips button:hover{background:var(--hover)}
 .cg-form{display:flex;gap:8px;padding:10px 14px 6px;border-top:1px solid var(--border)}
 .cg-input{flex:1;min-width:0;padding:9px 12px;font-size:.88rem}

@@ -8,7 +8,7 @@
 6. Never upload `.env`, `data/` or `deliverables/` publicly.
 
 ## Custom domain (login only works on onrender.com?)
-Sign-in, sign-up and the admin dashboard are handled by this Node server (sessions + SQLite). There is no Firebase. They only work on a domain that points to the Node host (Render).
+Sign-in, sign-up and the admin dashboard are handled by this Node server (sessions + SQLite). They only work on a domain that points to the Node host (Render).
 The `CNAME` file in this repo is for GitHub Pages, which is static-only: if cwsmultimediaconnect.co.zw points there, pages load but `/api/login` and `/api/signup` fail.
 Fix: Render dashboard > your service > Settings > Custom Domains > add `cwsmultimediaconnect.co.zw` (and `www.`), then set the DNS records Render shows at your .co.zw registrar, remove any GitHub Pages / old A records, wait for the HTTPS certificate, and set `BASE_URL=https://cwsmultimediaconnect.co.zw` in Render environment variables.
 Also keep `NODE_ENV=production` so the secure session cookie works behind Render's proxy.
@@ -53,3 +53,7 @@ Sandbox address: `https://developers.ecocash.co.zw/sandbox/payment/v1`. Never pu
 
 Testing in the sandbox: only EcoCash numbers verified under Test Numbers in the EcoCash developer portal can be charged. On the phone, PIN 0000 pays, 1111 not enough money, 2222 wrong PIN. No real money moves.
 To take real money you need your own EcoCash merchant account and EcoCash's production credentials; then swap these values and the base URL.
+
+## New Firebase project + reCAPTCHA
+Firebase: console.firebase.google.com > Add project > Build > Authentication > Get started > turn on Email/Password > Settings > Authorized domains (add cwsmultimediaconnect.co.zw, www., and cws-main.onrender.com) > Project settings > Your apps > Web app, then copy apiKey, authDomain, projectId and appId into assets/firebase-config.js and set FIREBASE_PROJECT_ID on the server.
+reCAPTCHA: Google Cloud console > Fraud Defense (reCAPTCHA) > create a Website key of type Challenge (v2 checkbox) for cwsmultimediaconnect.co.zw, www., localhost and cws-main.onrender.com. Put the Key ID in assets/recaptcha-config.js (siteKey). Put the key's legacy secret key in RECAPTCHA_SECRET (server .env / Render). Set both or neither: a secret without a site key blocks every login.

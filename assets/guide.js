@@ -1,4 +1,4 @@
-/* CWS Guide — persistent website assistant.
+/* CWS Guide, persistent website assistant.
    - Navigation assistant using ONLY verified site facts (guide-kb.js). If the server reports an AI backend (/api/config guideAi), messages go to /api/guide; otherwise this local engine answers. It never claims to be AI when it is not.
    - ON/OFF + minimised + voice preferences persist in localStorage; the conversation persists per tab in sessionStorage across pages.
    - The microphone is only ever started by a deliberate click on the mic button. */

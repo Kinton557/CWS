@@ -37,6 +37,8 @@ const EIP_CURRENCY = process.env.EIP_CURRENCY || 'USD';
 const eipReady = ['EIP_USERNAME', 'EIP_PASSWORD', 'EIP_MERCHANT_CODE', 'EIP_MERCHANT_PIN', 'EIP_MERCHANT_NUMBER', 'EIP_TERMINAL_ID', 'EIP_MERCHANT_NAME']
   .every((name) => Boolean(process.env[name]));
 const IS_PROD = process.env.NODE_ENV === 'production';
+// First-run defaults only. After that the admin changes every price in Dashboard > Prices and packages.
+const DEFAULT_EDIT_FEE = Number(process.env.EDIT_FEE_USD || 5) || 5;
 
 const dataDir = path.join(__dirname, 'data');
 const deliverablesDir = path.join(__dirname, 'deliverables'); // private: only served through /api/download
@@ -143,6 +145,34 @@ db.exec(`
   );
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS enquiries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT DEFAULT '',
+    topic TEXT DEFAULT 'general',
+    item_code TEXT DEFAULT '',
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    price REAL NOT NULL DEFAULT 0,
+    tagline TEXT DEFAULT '',
+    features TEXT DEFAULT '[]',
+    featured INTEGER DEFAULT 0,
+    active INTEGER DEFAULT 1,
+    sort_order INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
+`);
 // Safe upgrades for databases created by older versions of the site.
 function addColumnIfMissing(table, column, definition) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
@@ -160,11 +190,42 @@ if (legacyCols.includes('access_code')) {
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
-const SERVICE_PRICES = {
-  'Flyer / Poster Design': 15,
-  'Full Brand Identity': 35,
-  'Full Media Package': 70
+const PREMIUM = 'Designer Premium';
+const isPremiumName = (n) => String(n || '').startsWith('Designer Premium');
+
+/* Prices live in the database and are edited by the admin (Dashboard > Prices and packages). */
+const SETTING_DEFAULTS = { edit_fee: String(DEFAULT_EDIT_FEE), premium_price: '5', premium_days: '30' };
+const getSetting = (key) => {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row ? row.value : SETTING_DEFAULTS[key];
 };
+const getNumberSetting = (key) => Number(getSetting(key)) || 0;
+const setSetting = (key, value) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+
+function seedServices() {
+  if (db.prepare('SELECT COUNT(*) AS c FROM services').get().c > 0) return;
+  const seed = [
+    ['Flyer / Poster Design', 15, 'Perfect for concerts, church programs, and promo posts.', ['Single or double-sided design', 'High-resolution print-ready files', 'Optimized for WhatsApp & Instagram', '24 to 48-hour delivery'], 0],
+    ['Full Brand Identity', 35, 'Complete branding for new businesses or a refresh.', ['Main logo & alternative versions', 'Color palette & font system', '3D clothing & product mockups', 'Editable source files'], 1],
+    ['Full Media Package', 70, 'Ideal for active campaigns and creative launches.', ['Branding + social media assets', 'Event flyer set & banner package', 'Mockups & print-style layouts', 'Dedicated revisions & support'], 0]
+  ];
+  const ins = db.prepare('INSERT INTO services (name, price, tagline, features, featured, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
+  seed.forEach((r, i) => ins.run(r[0], r[1], r[2], JSON.stringify(r[3]), r[4], i));
+}
+seedServices();
+
+function publicService(r) {
+  let features = [];
+  try { features = JSON.parse(r.features || '[]'); } catch (e) { features = []; }
+  return { id: r.id, name: r.name, price: r.price, tagline: r.tagline, features, featured: !!r.featured, active: !!r.active, sort_order: r.sort_order };
+}
+const activeServices = () => db.prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort_order, id').all().map(publicService);
+const fmtPrice = (n) => '$' + (Number.isInteger(Number(n)) ? Number(n) : Number(n).toFixed(2));
+function priceForService(name) {
+  if (isPremiumName(name)) return { title: PREMIUM, amount: getNumberSetting('premium_price') };
+  const row = db.prepare('SELECT name, price FROM services WHERE name = ? AND active = 1').get(String(name || ''));
+  return row ? { title: row.name, amount: row.price } : null;
+}
 
 const nowIso = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const priceToNumber = (price) => Number(String(price || '0').replace(/[^0-9.]/g, '')) || 0;
@@ -229,7 +290,7 @@ function createInvoiceForOrder(order, user) {
     INSERT INTO invoices (invoice_no, order_id, user_id, client_name, client_email, items, total, status, due_date, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    nextInvoiceNo(), order.id, user.id, user.name, user.email, JSON.stringify(items), order.amount,
+    nextInvoiceNo(), order.id, user.id, user.name, displayContact(user.email), JSON.stringify(items), order.amount,
     order.status === 'paid' ? 'paid' : 'unpaid', nowIso().slice(0, 10),
     `Order #${order.id}. Pay via EcoCash to ${ECOCASH_NUMBER} (Chikomborero Walter Sumairi).`
   );
@@ -497,7 +558,47 @@ const requireStaff = (req, res, next) => {
 /* Auth                                                                */
 /* ------------------------------------------------------------------ */
 app.get('/api/config', (req, res) => {
-  res.json({ success: true, firebase: Boolean(process.env.FIREBASE_PROJECT_ID), ecocash: ECOCASH_NUMBER, accountName: 'Chikomborero Walter Sumairi', paynow: paynowReady, ecocashPrompt: eipReady, eipSandbox: eipReady && EIP_SANDBOX, guideAi: GUIDE_AI_READY });
+  res.json({ success: true, firebase: Boolean(process.env.FIREBASE_PROJECT_ID), ecocash: ECOCASH_NUMBER, accountName: 'Chikomborero Walter Sumairi', editFee: getNumberSetting('edit_fee'), premiumPrice: getNumberSetting('premium_price'), premiumDays: getNumberSetting('premium_days'), paynow: paynowReady, ecocashPrompt: eipReady, eipSandbox: eipReady && EIP_SANDBOX, guideAi: GUIDE_AI_READY });
+});
+
+app.get('/api/services', (req, res) => {
+  res.json({ success: true, services: activeServices(), editFee: getNumberSetting('edit_fee'), premiumPrice: getNumberSetting('premium_price'), premiumDays: getNumberSetting('premium_days') });
+});
+app.get('/api/admin/services', requireAuth, requireAdmin, (req, res) => {
+  res.json({ success: true, services: db.prepare('SELECT * FROM services ORDER BY sort_order, id').all().map(publicService),
+    settings: { edit_fee: getNumberSetting('edit_fee'), premium_price: getNumberSetting('premium_price'), premium_days: getNumberSetting('premium_days') } });
+});
+function readServiceBody(b) {
+  const features = (Array.isArray(b.features) ? b.features : String(b.features || '').split('\n')).map((f) => clean(f, 120)).filter(Boolean).slice(0, 12);
+  return { name: clean(b.name, 80), price: Math.max(0, Number(b.price) || 0), tagline: clean(b.tagline, 200), features: JSON.stringify(features), featured: b.featured ? 1 : 0, active: b.active === false || b.active === 0 ? 0 : 1, sort_order: Number(b.sort_order) || 0 };
+}
+app.post('/api/admin/services', requireAuth, requireAdmin, (req, res) => {
+  const d = readServiceBody(req.body || {});
+  if (!d.name || !d.price) return res.status(400).json({ success: false, message: 'Give the package a name and a price above 0.' });
+  if (db.prepare('SELECT id FROM services WHERE name = ?').get(d.name)) return res.status(409).json({ success: false, message: 'A package with that name already exists.' });
+  const max = db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM services').get().m;
+  db.prepare('INSERT INTO services (name, price, tagline, features, featured, active, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)').run(d.name, d.price, d.tagline, d.features, d.featured, d.active, d.sort_order || max + 1);
+  res.status(201).json({ success: true });
+});
+app.put('/api/admin/services/:id', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const d = readServiceBody(req.body || {});
+  if (!d.name || !d.price) return res.status(400).json({ success: false, message: 'Give the package a name and a price above 0.' });
+  if (!db.prepare('SELECT id FROM services WHERE id = ?').get(id)) return res.status(404).json({ success: false, message: 'Package not found.' });
+  if (db.prepare('SELECT id FROM services WHERE name = ? AND id != ?').get(d.name, id)) return res.status(409).json({ success: false, message: 'A package with that name already exists.' });
+  db.prepare('UPDATE services SET name = ?, price = ?, tagline = ?, features = ?, featured = ?, active = ?, sort_order = ? WHERE id = ?').run(d.name, d.price, d.tagline, d.features, d.featured, d.active, d.sort_order, id);
+  res.json({ success: true });
+});
+app.delete('/api/admin/services/:id', requireAuth, requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM services WHERE id = ?').run(Number(req.params.id));
+  res.json({ success: true });
+});
+app.put('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const fee = Number(b.edit_fee), price = Number(b.premium_price), days = Math.round(Number(b.premium_days));
+  if (!(fee >= 0) || !(price >= 0) || !(days >= 1 && days <= 366)) return res.status(400).json({ success: false, message: 'Enter valid numbers. Premium days must be between 1 and 366.' });
+  setSetting('edit_fee', fee); setSetting('premium_price', price); setSetting('premium_days', days);
+  res.json({ success: true });
 });
 
 app.get('/api/session', (req, res) => {
@@ -515,6 +616,7 @@ const GUIDE_AI_READY = Boolean(process.env.ANTHROPIC_API_KEY);
 const GUIDE_MODEL = process.env.GUIDE_MODEL || 'claude-haiku-5-5';
 const guideLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many questions, please wait a few minutes.' } });
 function guideSystemPrompt() {
+  GUIDE_KB.packages = activeServices().map((p) => ({ name: p.name, price: `${fmtPrice(p.price)} USD / ZWG equivalent`, detail: [p.tagline].concat(p.features).join('. ') }));
   const dest = Object.keys(GUIDE_KB.dest).map((k) => `${k}: ${GUIDE_KB.dest[k].label} (${GUIDE_KB.dest[k].url})`).join('\n');
   return 'You are CWS Guide, the assistant on the CWS Multimedia Connect website. Answer ONLY from the verified facts below; if something is not covered, say you do not have that information and suggest contacting CWS. Never invent prices, clients, awards, URLs or policies. Keep replies under 90 words, friendly and plain. If the visitor wants to be taken somewhere, end your reply with a line exactly like NAV:<key> using one key from the destinations list.\n\nFACTS:\n' + JSON.stringify({ company: GUIDE_KB.company, contact: GUIDE_KB.contact, packages: GUIDE_KB.packages, portfolio: GUIDE_KB.portfolio, payment: GUIDE_KB.payment, creativeconnect: GUIDE_KB.creativeconnect }) + '\n\nDESTINATIONS:\n' + dest;
 }
@@ -560,22 +662,46 @@ if (process.env.FIREBASE_PROJECT_ID) {
   } catch (e) { console.warn('Firebase disabled (run npm install):', e.message); fbAdmin = null; }
 }
 
+/* reCAPTCHA v2: when RECAPTCHA_SECRET is set, sign-in and sign-up need a solved checkbox. */
+const RECAPTCHA_SECRET = process.env.RECAPTCHA_SECRET || '';
+async function captchaOk(req) {
+  if (!RECAPTCHA_SECRET) return true;
+  const token = String((req.body && req.body.captcha) || '');
+  if (!token) return false;
+  try {
+    const r = await fetch('https://www.google.com/recaptcha/api/siteverify', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ secret: RECAPTCHA_SECRET, response: token, remoteip: req.ip || '' }) });
+    return !!(await r.json()).success;
+  } catch (e) { return false; }
+}
+const CAPTCHA_FAIL = { success: false, message: 'Captcha check failed. Please tick the box and try again.' };
+
 app.post('/api/auth/firebase', authLimiter, async (req, res) => {
   if (!fbAdmin) return res.status(503).json({ success: false, message: 'Firebase sign-in is not set up on the server.' });
   try {
     const decoded = await fbAdmin.auth().verifyIdToken(String((req.body && req.body.idToken) || ''));
-    const email = String(decoded.email || '').trim().toLowerCase();
-    if (!email) return res.status(400).json({ success: false, message: 'This account has no email address.' });
+    // Google and phone sign-in are already protected by Google / Firebase (account check, invisible reCAPTCHA, SMS limits).
+    // Only email + password sign-in needs our own reCAPTCHA tick.
+    const provider = decoded.firebase && decoded.firebase.sign_in_provider;
+    if (provider === 'password' && !(await captchaOk(req))) return res.status(400).json(CAPTCHA_FAIL);
+    const realEmail = String(decoded.email || '').trim().toLowerCase();
+    const phoneDigits = String(decoded.phone_number || '').replace(/\D/g, '');
+    // Email accounts are keyed by email; phone-only accounts by their verified phone number.
+    const email = realEmail || (phoneDigits ? phoneKey(phoneDigits) : '');
+    if (!email) return res.status(400).json({ success: false, message: 'This account has no email address or phone number.' });
     // The admin account is only released to a verified email, so nobody can claim it by signing up first.
-    if (email === adminEmail && !decoded.email_verified) {
+    if (realEmail && realEmail === adminEmail && !decoded.email_verified) {
       return res.status(403).json({ success: false, message: 'Please verify your email first (check your inbox for the Firebase link), then log in again.' });
     }
     let user = db.prepare('SELECT id, name, email, role FROM users WHERE email = ?').get(email);
     if (!user) {
-      const name = clean((req.body && req.body.name) || decoded.name || email.split('@')[0], 80) || 'Customer';
+      const fallbackName = realEmail ? realEmail.split('@')[0] : `Customer ${phoneDigits.slice(-4)}`;
+      const name = clean((req.body && req.body.name) || decoded.name || fallbackName, 80) || 'Customer';
       const r = db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)')
         .run(name, email, bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10), email === adminEmail ? 'admin' : 'user');
       user = db.prepare('SELECT id, name, email, role FROM users WHERE id = ?').get(r.lastInsertRowid);
+    }
+    if ((user.role === 'admin' || user.role === 'developer') && !decoded.email_verified) {
+      return res.status(403).json({ success: false, message: 'Please verify your email first, then log in again.' });
     }
     if (devEmails.includes(email) && user.role === 'user') {
       if (!decoded.email_verified) return res.status(403).json({ success: false, message: 'Please verify your email first, then log in again.' });
@@ -591,7 +717,8 @@ app.post('/api/auth/firebase', authLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/signup', authLimiter, (req, res) => {
+app.post('/api/signup', authLimiter, async (req, res) => {
+  if (!(await captchaOk(req))) return res.status(400).json(CAPTCHA_FAIL);
   const name = clean(req.body && req.body.name, 80);
   const email = clean(req.body && req.body.email, 120).toLowerCase();
   const password = String((req.body && req.body.password) || '');
@@ -613,7 +740,8 @@ app.post('/api/signup', authLimiter, (req, res) => {
   });
 });
 
-app.post('/api/login', authLimiter, (req, res) => {
+app.post('/api/login', authLimiter, async (req, res) => {
+  if (!(await captchaOk(req))) return res.status(400).json(CAPTCHA_FAIL);
   const email = clean(req.body && req.body.email, 120).toLowerCase();
   const password = String((req.body && req.body.password) || '');
   if (!email || !password) return res.status(400).json({ success: false, message: 'Email and password are required.' });
@@ -830,9 +958,8 @@ async function createOrderHandler(req, res) {
       title = `${post.title} (${post.item_code})`;
       amount = priceToNumber(post.price);
       resolvedPostId = post.id;
-    } else if (serviceName && SERVICE_PRICES[serviceName]) {
-      title = serviceName;
-      amount = SERVICE_PRICES[serviceName];
+    } else if (serviceName && priceForService(serviceName)) {
+      ({ title, amount } = priceForService(serviceName));
     } else {
       return res.status(400).json({ success: false, message: 'Please choose a valid design or service.' });
     }
@@ -892,7 +1019,7 @@ async function createOrderHandler(req, res) {
     }
 
     const paynow = newPaynow();
-    const payment = paynow.createPayment(`CWS-${order.id}`, user.email);
+    const payment = paynow.createPayment(`CWS-${order.id}`, isPhoneKey(user.email) ? adminEmail : user.email);
     payment.add(title, amount);
     const response = (method === 'ecocash' || method === 'innbucks')
       ? await paynow.sendMobile(payment, clean(phone, 20), method)
@@ -1251,6 +1378,63 @@ app.get('/api/staff/health', requireAuth, requireStaff, (req, res) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Share links: /share/CC-0004 gives WhatsApp and Facebook a proper     */
+/* preview (title, picture, price) and then sends people to the design. */
+/* ------------------------------------------------------------------ */
+app.get('/share/:code', (req, res) => {
+  const code = clean(req.params.code, 20).toUpperCase();
+  const post = db.prepare('SELECT * FROM design_posts WHERE item_code = ?').get(code);
+  if (!post) return res.redirect(302, SITE_URL);
+  const target = `${SITE_URL}/?item=${encodeURIComponent(post.item_code)}`;
+  const img = /^https?:\/\//i.test(post.image) ? post.image : (/^uploads\//.test(post.image) ? `${API_URL}/${post.image}` : `${SITE_URL}/${String(post.image).replace(/^\//, '')}`);
+  const title = `${post.title} (${post.item_code}) | CreativeConnect`;
+  const desc = clean(`${post.price} ${post.category} design by CWS Multimedia Connect, Kadoma. ${post.description || post.meta || ''}`, 200);
+  res.set('Cache-Control', 'public, max-age=300');
+  res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escHtml(title)}</title>
+<meta name="description" content="${escHtml(desc)}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="CWS Multimedia Connect">
+<meta property="og:title" content="${escHtml(title)}"><meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:image" content="${escHtml(img)}"><meta property="og:url" content="${escHtml(target)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${escHtml(img)}">
+<link rel="canonical" href="${escHtml(target)}"><meta http-equiv="refresh" content="0; url=${escHtml(target)}">
+</head><body><p><a href="${escHtml(target)}">Open ${escHtml(post.title)} on CreativeConnect</a></p><script>location.replace(${JSON.stringify(target)});</script></body></html>`);
+});
+
+/* ------------------------------------------------------------------ */
+/* Enquiries: the contact form and "Edit this design for me"           */
+/* ------------------------------------------------------------------ */
+const enquiryLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many messages from this device. Please WhatsApp us instead.' } });
+app.post('/api/enquiries', enquiryLimiter, (req, res) => {
+  const b = req.body || {};
+  if (clean(b.website, 200)) return res.json({ success: true }); // hidden field: only bots fill it in
+  const name = clean(b.name, 80);
+  const phone = clean(b.phone, 30);
+  const email = clean(b.email, 120).toLowerCase();
+  const message = clean(b.message, 1500);
+  const topic = ['custom', 'edit', 'question'].includes(b.topic) ? b.topic : 'question';
+  const itemCode = clean(b.item_code, 20).toUpperCase();
+  if (name.length < 2) return res.status(400).json({ success: false, message: 'Please enter your name.' });
+  if (phone.replace(/\D/g, '').length < 9) return res.status(400).json({ success: false, message: 'Enter a WhatsApp or phone number we can reach you on.' });
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'That email address does not look right.' });
+  if (message.length < 5) return res.status(400).json({ success: false, message: 'Tell us a little about what you need.' });
+  const r = db.prepare('INSERT INTO enquiries (name, phone, email, topic, item_code, message) VALUES (?, ?, ?, ?, ?, ?)').run(name, phone, email, topic, itemCode, message);
+  res.status(201).json({ success: true, id: r.lastInsertRowid, message: 'Thank you. We received your message and will reply on WhatsApp.' });
+});
+app.get('/api/admin/enquiries', requireAuth, requireAdmin, (req, res) => {
+  res.json({ success: true, enquiries: db.prepare('SELECT * FROM enquiries ORDER BY id DESC LIMIT 200').all() });
+});
+app.patch('/api/admin/enquiries/:id', requireAuth, requireAdmin, (req, res) => {
+  const status = clean(req.body && req.body.status, 10);
+  if (!['new', 'done'].includes(status)) return res.status(400).json({ success: false, message: 'Invalid status.' });
+  db.prepare('UPDATE enquiries SET status = ? WHERE id = ?').run(status, Number(req.params.id));
+  res.json({ success: true });
+});
+app.delete('/api/admin/enquiries/:id', requireAuth, requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM enquiries WHERE id = ?').run(Number(req.params.id));
+  res.json({ success: true });
+});
+
+/* ------------------------------------------------------------------ */
 /* Pages and static files (only public file types are served)          */
 /* ------------------------------------------------------------------ */
 app.get('/dashboard.html', (req, res) => {
@@ -1266,7 +1450,66 @@ app.get('/signup.html', (req, res) => {
   res.sendFile(path.join(__dirname, 'signup.html'));
 });
 
-const PUBLIC_EXT = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.gif']);
+/* Community: signed-in designers share projects (chat, verification and premium come next) */
+db.exec(`CREATE TABLE IF NOT EXISTS community_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT, link TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+const postLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many posts, please wait a few minutes.' } });
+app.get('/api/community/posts', requireAuth, (req, res) => {
+  const posts = db.prepare('SELECT p.id, p.user_id, p.title, p.body, p.link, p.created_at, u.name AS author, COALESCE(d.verified, 0) AS verified FROM community_posts p LEFT JOIN users u ON u.id = p.user_id LEFT JOIN designer_profiles d ON d.user_id = p.user_id ORDER BY p.id DESC LIMIT 50').all();
+  res.json({ success: true, posts });
+});
+app.post('/api/community/posts', requireAuth, postLimiter, (req, res) => {
+  const b = req.body || {};
+  const title = clean(b.title, 120), body = clean(b.body, 1000), link = clean(b.link, 300);
+  if (!title) return res.status(400).json({ success: false, message: 'Add a title for your project.' });
+  if (link && !/^https?:\/\//i.test(link)) return res.status(400).json({ success: false, message: 'The link must start with http:// or https://' });
+  const info = db.prepare('INSERT INTO community_posts (user_id, title, body, link) VALUES (?, ?, ?, ?)').run(req.session.user.id, title, body, link);
+  res.json({ success: true, id: Number(info.lastInsertRowid) });
+});
+app.delete('/api/community/posts/:id', requireAuth, (req, res) => {
+  const post = db.prepare('SELECT user_id FROM community_posts WHERE id = ?').get(Number(req.params.id));
+  if (!post) return res.status(404).json({ success: false, message: 'Not found.' });
+  if (post.user_id !== req.session.user.id && req.session.user.role !== 'admin') return res.status(403).json({ success: false, message: 'Not allowed.' });
+  db.prepare('DELETE FROM community_posts WHERE id = ?').run(Number(req.params.id));
+  res.json({ success: true });
+});
+
+/* Designer Premium ($5 / 30 days, paid through the normal orders flow): chat, verified badge. Admin counts as premium for testing. */
+db.exec(`CREATE TABLE IF NOT EXISTS designer_profiles (user_id INTEGER PRIMARY KEY, verified INTEGER DEFAULT 0, verify_requested INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);`);
+const isPremium = (u) => u.role === 'admin' || !!db.prepare("SELECT 1 FROM orders WHERE user_id = ? AND service_name LIKE 'Designer Premium%' AND status = 'paid' AND paid_at >= ?").get(u.id, new Date(Date.now() - getNumberSetting('premium_days') * 864e5).toISOString().slice(0, 19).replace('T', ' '));
+const requirePremium = (req, res, next) => isPremium(req.session.user) ? next() : res.status(402).json({ success: false, premium: false, message: 'Premium members only.' });
+const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Slow down a little.' } });
+app.get('/api/community/me', requireAuth, (req, res) => {
+  const u = req.session.user, premium = isPremium(u);
+  const p = db.prepare('SELECT verified, verify_requested FROM designer_profiles WHERE user_id = ?').get(u.id) || {};
+  const pending = !!db.prepare("SELECT 1 FROM orders WHERE user_id = ? AND service_name LIKE 'Designer Premium%' AND status IN ('pending','awaiting_confirmation') AND created_at >= datetime('now','-7 days')").get(u.id);
+  res.json({ success: true, premium, pending, verified: !!p.verified, requested: !!p.verify_requested, price: getNumberSetting('premium_price'), days: getNumberSetting('premium_days') });
+});
+app.post('/api/community/verify-request', requireAuth, requirePremium, (req, res) => {
+  db.prepare('INSERT INTO designer_profiles (user_id, verify_requested) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET verify_requested = 1').run(req.session.user.id);
+  res.json({ success: true });
+});
+app.get('/api/community/chat', requireAuth, requirePremium, (req, res) => {
+  const after = Number(req.query.after) || 0;
+  const rows = db.prepare('SELECT m.id, m.user_id, m.body, m.created_at, u.name AS author, COALESCE(d.verified, 0) AS verified FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN designer_profiles d ON d.user_id = m.user_id WHERE m.id > ? ORDER BY m.id DESC LIMIT 50').all(after);
+  res.json({ success: true, messages: rows.reverse() });
+});
+app.post('/api/community/chat', requireAuth, requirePremium, chatLimiter, (req, res) => {
+  const body = clean(req.body && req.body.body, 500);
+  if (!body) return res.status(400).json({ success: false, message: 'Type a message first.' });
+  db.prepare('INSERT INTO chat_messages (user_id, body) VALUES (?, ?)').run(req.session.user.id, body);
+  res.json({ success: true });
+});
+app.get('/api/admin/community/verify', requireAuth, requireAdmin, (req, res) => {
+  res.json({ success: true, requests: db.prepare('SELECT d.user_id, u.name, u.email FROM designer_profiles d JOIN users u ON u.id = d.user_id WHERE d.verify_requested = 1 AND d.verified = 0').all() });
+});
+app.post('/api/admin/community/verify/:uid', requireAuth, requireAdmin, (req, res) => {
+  const ok = req.body && req.body.approve ? 1 : 0;
+  db.prepare('UPDATE designer_profiles SET verified = ?, verify_requested = 0 WHERE user_id = ?').run(ok, Number(req.params.uid));
+  res.json({ success: true });
+});
+
+const PUBLIC_EXT = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.gif', '.webmanifest']);
 const PRIVATE_FILES = new Set(['server.js']); // server.js must never be downloadable
 app.use((req, res, next) => {
   const requested = decodeURIComponent(req.path);
@@ -1281,7 +1524,7 @@ app.use((req, res, next) => {
 app.use(express.static(__dirname, { dotfiles: 'deny', index: false }));
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
-app.get('*', (req, res) => res.redirect('/'));
+app.get('*', (req, res) => res.status(404).sendFile(path.join(__dirname, '404.html')));
 
 app.use((err, req, res, next) => {
   pushError('exception', err && err.message ? err.message : err, { status: 500 });

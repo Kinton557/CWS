@@ -23,3 +23,22 @@ Auth, orders, EcoCash/Paynow logic, invoices API, database, catalog data, all pa
 - Dashboard: Website health + Visitor analytics (assets/admin-health.js, admin-analytics.js; /api/staff/health, /api/staff/analytics, /api/track).
 - New `developer` role (DEV_EMAILS or Make developer button).
 - About: owner photo as hero background (assets/about-bg.jpg); other brands are big picture buttons that open a details pop-up; new "Full details" field per brand.
+
+## Latest (audit fixes + installable app)
+- Installable PWA: manifest.webmanifest, sw.js, offline.html, assets/pwa.js, app.html (app shell: sign in/up, community feed, Me tab). Chat, verification and Premium are next.
+- New API: GET/POST /api/community/posts, DELETE /api/community/posts/:id (members only).
+- SEO: descriptions, canonical, Open Graph, noindex on private pages, robots.txt. 404.html. Google Analytics now respects the visit-counting opt-out (assets/ga.js).
+- Cleanup: removed duplicate/unused files, added real .gitignore.
+- Designer Premium: $5 / 30 days via the normal EcoCash order flow (EIP sandbox or manual). Premium unlocks member chat (polling) and a verification request; admin approves in the app Me tab. Verified badge shows on posts and chat. New API: /api/community/me, /chat, /verify-request, /api/admin/community/verify.
+- reCAPTCHA v2 on login and signup (assets/captcha.js, assets/recaptcha-config.js, RECAPTCHA_SECRET). Off until keys are set.
+
+## Latest (landing page + Google sign-in)
+- CreativeConnect is now the landing page (index.html). The old home page is studio.html ("Studio" in the menu). creativeconnect.html redirects to index.html so old links still work.
+- "Continue with Google" on login and signup (Firebase Google provider; assets/firebase-auth.js signInWithGoogle, script.js initGoogleButtons). Hidden until Firebase is ready.
+
+## Latest (client wishlist)
+- Phone number sign-in with SMS code (Firebase) beside Google; phone accounts supported on the server.
+- Firebase project set to cwsmultimediaconnect-57473 (paste apiKey and appId in assets/firebase-config.js).
+- Dashboard order tracker with live status; WhatsApp order, phone previews, Edit this design for me, share links (/share/CC-0004) on CreativeConnect.
+- Contact form saved to the dashboard (Messages from the website), Kadoma map and directions, FAQ page, local business schema, designer community section, "Made by Kinton" footer.
+- Fixes: app.html loaded the Firebase module wrongly; book.html was a Paynow-only duplicate and now redirects to pricing; pill buttons and em dashes removed.

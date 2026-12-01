@@ -4,16 +4,9 @@
   <script src="assets/api-base.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dashboard | CWS Multimedia Connect</title>
+  <title>Dashboard | CWS Multimedia Connect</title><meta name="robots" content="noindex,nofollow" />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-277GPFBX9Z"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-277GPFBX9Z');
-  </script>
+  
   <meta name="theme-color" content="#0b0e13" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <script src="assets/theme-init.js"></script>
@@ -21,22 +14,22 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="assets/guide.css" />
-</head>
+<link rel="manifest" href="manifest.webmanifest" /><meta name="theme-color" content="#0b0e13" /><script defer src="assets/pwa.js"></script></head>
 <body data-page="dashboard">
   <a class="skip-link" href="#main">Skip to content</a>
   <nav class="navbar" aria-label="Main">
     <div class="nav-container">
       <a href="index.html" class="logo" aria-label="CWS Multimedia Connect home"><span class="brand-logo" role="img" aria-label="CWS Multimedia Connect"></span></a>
       <ul class="nav-links" id="navLinks">
-        <li><a href="index.html">Home</a></li>
-        <li><a href="creativeconnect.html">CreativeConnect</a></li>
+        <li><a href="index.html">CreativeConnect</a></li>
+        <li><a href="studio.html">Studio</a></li>
         <li><a href="work.html">Work</a></li>
         <li><a href="pricing.html">Pricing</a></li>
         <li><a href="about.html">About</a></li>
         <li><a href="contact.html">Contact Us</a></li>
       </ul>
       <div class="nav-actions">
-        <a href="creativeconnect.html" class="nav-ghost">CreativeConnect</a>
+        <a href="index.html" class="nav-ghost">CreativeConnect</a>
         <a href="pricing.html" class="nav-ghost">Pricing</a>
         <button id="logoutBtn" class="nav-solid" type="button">Log out</button>
       </div>
@@ -72,6 +65,50 @@
           <div id="redeemMessage" class="form-message" aria-live="polite"></div>
         </div>
 
+        <!-- Admin: prices -->
+        <div class="table-wrap panel" data-admin-only>
+          <div class="admin-panel-header">
+            <h3>Prices and packages</h3>
+            <p>Nothing is fixed. Change a price here and the Pricing page, the home page, the CWS Guide and checkout all use it straight away. Prices of CreativeConnect designs are edited under each design.</p>
+          </div>
+          <form id="settingsForm" class="design-form">
+            <div><label for="setEditFee">Edit this design for me, from (USD)</label><input id="setEditFee" type="number" min="0" step="0.01" required /></div>
+            <div><label for="setPremPrice">Designer Premium price (USD)</label><input id="setPremPrice" type="number" min="0" step="0.01" required /></div>
+            <div><label for="setPremDays">Designer Premium length (days)</label><input id="setPremDays" type="number" min="1" max="366" step="1" required /></div>
+            <button type="submit" class="btn-primary design-submit">Save prices</button>
+            <div id="settingsMsg" class="form-message" aria-live="polite"></div>
+          </form>
+          <table>
+            <thead><tr><th>Package</th><th>Price (USD)</th><th>Status</th><th>Order</th><th>Actions</th></tr></thead>
+            <tbody id="svcBody"><tr><td colspan="5">Loading...</td></tr></tbody>
+          </table>
+          <form id="svcForm" class="design-form" style="margin-top:24px">
+            <input type="hidden" id="svcId" />
+            <div><label for="svcName">Package name</label><input id="svcName" type="text" maxlength="80" required /></div>
+            <div><label for="svcPrice">Price (USD)</label><input id="svcPrice" type="number" min="0.01" step="0.01" required /></div>
+            <div><label for="svcOrder">Position (0 is first)</label><input id="svcOrder" type="number" step="1" value="0" /></div>
+            <div class="design-form-description"><label for="svcTagline">One-line description</label><input id="svcTagline" type="text" maxlength="200" /></div>
+            <div class="design-form-description"><label for="svcFeatures">What is included (one per line)</label><textarea id="svcFeatures" rows="4"></textarea></div>
+            <label class="checkbox-wrap" for="svcFeatured"><input id="svcFeatured" type="checkbox" /><span>Show a Popular badge</span></label>
+            <label class="checkbox-wrap" for="svcActive"><input id="svcActive" type="checkbox" checked /><span>Show this package on the website</span></label>
+            <button type="submit" id="svcSubmit" class="btn-primary design-submit">Add package</button>
+            <button type="button" id="svcCancel" class="btn-secondary" style="display:none">Cancel edit</button>
+            <div id="svcMsg" class="form-message" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <!-- Admin: website messages -->
+        <div class="table-wrap panel" data-admin-only>
+          <div class="admin-panel-header">
+            <h3>Messages from the website</h3>
+            <p>Contact form messages and "Edit this design for me" requests. Reply to the customer on WhatsApp.</p>
+          </div>
+          <table>
+            <thead><tr><th>From</th><th>About</th><th>Message</th><th>Actions</th></tr></thead>
+            <tbody id="enquiryBody"><tr><td colspan="4">Loading...</td></tr></tbody>
+          </table>
+        </div>
+
         <!-- Orders -->
         <div class="table-wrap panel">
           <div class="admin-panel-header">
@@ -79,6 +116,7 @@
             <h3 data-user-only>My orders</h3>
             <p data-admin-only>Confirm an EcoCash payment to release the buyer's access code.</p>
           </div>
+          <p id="orderLive" class="live-status" aria-live="polite" data-user-only></p>
           <table>
             <thead>
               <tr><th>#</th><th>Item</th><th>Amount</th><th>Status</th><th>Access code</th><th></th></tr>
@@ -242,9 +280,10 @@
   <footer class="footer">
     <div class="container footer-content">
       <span class="brand-logo" role="img" aria-label="CWS Multimedia Connect"></span>
-      <div class="footer-links"><a href="work.html">Work</a><a href="pricing.html">Pricing</a><a href="about.html">About</a><a href="terms.html">Terms &amp; Conditions</a><a href="privacy.html">Privacy Policy</a><a href="contact.html">Contact</a></div>
-      <p>2026 CWS Multimedia Connect • Owner: Chikomborero Walter Sumairi • Kadoma, Zimbabwe • EcoCash 0774274544</p>
-      <p>Website by Kinton Technologies</p>
+      <div class="footer-links"><a href="studio.html">Studio</a><a href="work.html">Work</a><a href="pricing.html">Pricing</a><a href="about.html">About</a><a href="faq.html">FAQ</a><a href="terms.html">Terms &amp; Conditions</a><a href="privacy.html">Privacy Policy</a><a href="contact.html">Contact</a></div>
+      <address class="footer-address">Kadoma, Zimbabwe<br>Monday to Saturday, 08:00 to 18:00<br><a href="tel:+263774274544">+263 77 427 4544</a> • <a href="https://www.google.com/maps/dir/?api=1&amp;destination=CWS+Multimedia+Connect%2C+Kadoma%2C+Zimbabwe" target="_blank" rel="noopener">Get directions</a></address>
+      <p>2026 CWS Multimedia Connect • Owner: Chikomborero Walter Sumairi • EcoCash 0774274544</p>
+      <p>Made by Kinton</p>
     </div>
   </footer>
 
@@ -255,6 +294,8 @@
   <script src="assets/site.js"></script>
   <script src="assets/guide.js"></script>
   <script src="assets/admin-extras.js"></script>
+  <script src="assets/admin-enquiries.js"></script>
+  <script src="assets/admin-prices.js"></script>
   <script src="assets/about.js"></script>
   <script src="assets/auth-nav.js"></script>
   <script src="assets/admin-analytics.js"></script>

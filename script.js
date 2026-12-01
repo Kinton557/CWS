@@ -16,6 +16,8 @@ async function fetchJson(url, options = {}) {
   return { response, data };
 }
 
+// Phone sign-in accounts have an internal address like phone-263771234567@phone.invalid. Show the number instead.
+const prettyContact = (email) => { const m = /^phone-(\d+)@phone\.invalid$/.exec(String(email || '')); return m ? '+' + m[1] : String(email || ''); };
 const money = (n) => '$' + Number(n || 0).toFixed(2);
 const STATUS_LABEL = { awaiting_confirmation: 'awaiting confirmation', pending: 'pending', paid: 'paid', cancelled: 'cancelled', unpaid: 'unpaid', void: 'void' };
 const statusPill = (s) => `<span class="status-pill ${esc(s)}">${esc(STATUS_LABEL[s] || s)}</span>`;
@@ -24,8 +26,42 @@ const statusPill = (s) => `<span class="status-pill ${esc(s)}">${esc(STATUS_LABE
 /* Logo is now an inline SVG-masked element in each page header (see style.css .brand-logo). */
 
 /* ---------- Payment config (EcoCash tag etc.) ---------- */
-let siteConfig = { ecocash: '0774274544', accountName: 'Chikomborero Walter Sumairi', paynow: false };
+let siteConfig = { ecocash: '0774274544', accountName: 'Chikomborero Walter Sumairi', editFee: 5, paynow: false };
 const configReady = fetch('/api/config').then((r) => r.json()).then((c) => { if (c && c.success) siteConfig = c; }).catch(() => {});
+
+/* ---------- Prices and packages come from the server (the admin edits them in the dashboard) ---------- */
+const trimPrice = (n) => '$' + (Number.isInteger(Number(n)) ? Number(n) : Number(n).toFixed(2));
+const servicesReady = fetch('/api/services').then((r) => r.json()).then((d) => (d && d.success ? d : null)).catch(() => null);
+
+function packageCard(p, mode, i) {
+  const features = (p.features || []).map((f) => `<li>${esc(f)}</li>`).join('');
+  const badge = p.featured ? '<span class="featured-badge">POPULAR</span>' : '';
+  const price = `${esc(trimPrice(p.price))} <span class="currency-tag">USD / ZWG equivalent</span>`;
+  const cls = `pricing-card${p.featured ? ' featured' : ''}`;
+  if (mode === 'pricing') {
+    return `<div class="${cls}">${badge}<div class="card-top"><h3>${esc(p.name)}</h3><p class="price">${price}</p><p class="price-desc">${esc(p.tagline)}</p></div>
+      <ul class="features-list">${features}</ul>
+      <button type="button" class="${p.featured ? 'btn-primary' : 'btn-primary'} full-width" data-order-service="${esc(p.name)}" data-price="${esc(p.price)}">Order Package</button></div>`;
+  }
+  return `<article class="${cls} reveal in" style="--d:${(i * 0.1).toFixed(1)}s">${badge}<div class="card-top"><h3>${esc(p.name)}</h3><div class="price">${price}</div></div><p class="price-desc">${esc(p.tagline)}</p>
+    <ul class="features-list">${features}</ul><a href="pricing.html" class="${p.featured ? 'btn-primary' : 'btn-secondary'} full-width">Order package</a></article>`;
+}
+
+servicesReady.then((d) => {
+  if (!d) return;
+  if (typeof siteConfig !== 'undefined') Object.assign(siteConfig, { editFee: d.editFee, premiumPrice: d.premiumPrice, premiumDays: d.premiumDays });
+  const grid = document.querySelector('.pricing-grid');
+  if (grid && document.getElementById('orderModal') && d.services.length) grid.innerHTML = d.services.map((p, i) => packageCard(p, 'pricing', i)).join('');
+  const pkg = document.querySelector('.pkg-grid');
+  if (pkg && d.services.length) pkg.innerHTML = d.services.map((p, i) => packageCard(p, 'studio', i)).join('');
+  document.querySelectorAll('[data-premium-price]').forEach((el) => { el.textContent = trimPrice(d.premiumPrice); });
+  document.querySelectorAll('[data-premium-days]').forEach((el) => { el.textContent = d.premiumDays; });
+  document.querySelectorAll('[data-edit-fee]').forEach((el) => { el.textContent = d.editFee; });
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-order-service]');
+  if (b) openOrderModal(b.dataset.orderService, Number(b.dataset.price));
+});
 
 async function fetchSession(retries = 2) {
   // A sleeping server can take a while or fail once. Retry instead of treating that as "signed out".
@@ -71,7 +107,7 @@ async function waitForEcoCash(orderId, box, firstMessage) {
     const { data } = await fetchJson(`/api/orders/${encodeURIComponent(orderId)}/status`);
     if (data.status === 'paid') {
       box.innerText = 'Payment received. Thank you! Taking you to your dashboard…';
-      setTimeout(() => { window.location.href = '/dashboard.html'; }, 2000);
+      setTimeout(() => { window.location.href = ('/'+(localStorage.getItem('cws_next')||'dashboard.html')); }, 2000);
       return;
     }
     if (data.status === 'cancelled') {
@@ -117,14 +153,20 @@ function setFormMessage(form, text, isError) {
 
 function nextAfterAuth() {
   const next = new URLSearchParams(window.location.search).get('next');
-  // Only allow same-site relative pages such as creativeconnect.html
-  return next && /^[a-z0-9_-]+\.html$/i.test(next) ? '/' + next : '/dashboard.html';
+  // Only allow same-site relative pages such as index.html
+  return next && /^[a-z0-9_-]+\.html$/i.test(next) ? '/' + next : ('/'+(localStorage.getItem('cws_next')||'dashboard.html'));
 }
 
 async function submitAuth(form, endpoint, payload, busyText, idleText, okText) {
   const button = form.querySelector('button[type="submit"]');
   if (button) { button.disabled = true; button.textContent = busyText; }
   setFormMessage(form, '', false);
+  const cap = window.cwsCaptcha ? window.cwsCaptcha.token(form) : '';
+  if (window.cwsCaptcha && window.cwsCaptcha.on && !cap) {
+    setFormMessage(form, 'Please tick "I\'m not a robot" first.', true);
+    if (button) { button.disabled = false; button.textContent = idleText; }
+    return;
+  }
   const fb = window.cwsFirebase && window.cwsFirebase.enabled ? window.cwsFirebase : null;
   try {
     let result;
@@ -138,9 +180,9 @@ async function submitAuth(form, endpoint, payload, busyText, idleText, okText) {
         setFormMessage(form, fb.explain(err), true);
         return;
       }
-      result = await fetchJson('/api/auth/firebase', { method: 'POST', body: JSON.stringify({ idToken, name: payload.name }) });
+      result = await fetchJson('/api/auth/firebase', { method: 'POST', body: JSON.stringify({ idToken, name: payload.name, captcha: cap }) });
     } else {
-      result = await fetchJson(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+      result = await fetchJson(endpoint, { method: 'POST', body: JSON.stringify(Object.assign({ captcha: cap }, payload)) });
     }
     const { response, data } = result;
     if (!response.ok || !data.success) {
@@ -153,9 +195,124 @@ async function submitAuth(form, endpoint, payload, busyText, idleText, okText) {
   } catch (error) {
     setFormMessage(form, 'Network error. Please check your connection and try again.', true);
   } finally {
+    if (window.cwsCaptcha) window.cwsCaptcha.reset(form);
     if (button) { button.disabled = false; button.textContent = idleText; }
   }
 }
+
+/* Phone number sign-in with an SMS code (Firebase). Numbers starting with 0 are treated as Zimbabwe (+263). */
+function normalizePhone(raw) {
+  let v = String(raw || '').replace(/[\s().-]/g, '');
+  if (/^00/.test(v)) v = '+' + v.slice(2);
+  if (/^0\d{9}$/.test(v)) v = '+263' + v.slice(1);
+  else if (/^263\d{9}$/.test(v)) v = '+' + v;
+  return /^\+\d{9,15}$/.test(v) ? v : '';
+}
+
+function initPhoneSignIn() {
+  const panel = document.getElementById('phonePanel');
+  const toggle = document.querySelector('[data-phone-toggle]');
+  if (!panel || !toggle) return;
+  const form = document.querySelector('.auth-form');
+  const stepNumber = panel.querySelector('[data-phone-step="number"]');
+  const stepCode = panel.querySelector('[data-phone-step="code"]');
+  const holder = panel.querySelector('[data-phone-recaptcha]');
+  const sendBtn = panel.querySelector('[data-phone-send]');
+  const verifyBtn = panel.querySelector('[data-phone-verify]');
+  const say = (text, isError) => setFormMessage(form, text, isError);
+
+  toggle.addEventListener('click', () => {
+    const open = panel.hidden;
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) document.getElementById('phoneNumber').focus();
+  });
+
+  sendBtn.addEventListener('click', async () => {
+    const fb = window.cwsFirebase;
+    if (!fb || !fb.enabled) return;
+    const phone = normalizePhone(document.getElementById('phoneNumber').value);
+    const nameInput = document.getElementById('phoneName');
+    if (nameInput && nameInput.value.trim().length < 2) { say('Please enter your name first.', true); return; }
+    if (!phone) { say(fb.explain({ code: 'auth/invalid-phone-number' }), true); return; }
+    sendBtn.disabled = true; sendBtn.textContent = 'Sending...'; say('', false);
+    try {
+      await fb.sendPhoneCode(phone, holder);
+      stepNumber.hidden = true; stepCode.hidden = false;
+      say('Code sent to ' + phone + '. It can take a minute to arrive.', false);
+      document.getElementById('phoneCode').focus();
+    } catch (err) {
+      say(fb.explain(err), true);
+    } finally {
+      sendBtn.disabled = false; sendBtn.textContent = 'Send code';
+    }
+  });
+
+  panel.querySelector('[data-phone-back]').addEventListener('click', () => {
+    stepCode.hidden = true; stepNumber.hidden = false; document.getElementById('phoneCode').value = ''; say('', false);
+  });
+
+  verifyBtn.addEventListener('click', async () => {
+    const fb = window.cwsFirebase;
+    const code = document.getElementById('phoneCode').value.replace(/\D/g, '');
+    if (code.length !== 6) { say(fb.explain({ code: 'auth/missing-verification-code' }), true); return; }
+    verifyBtn.disabled = true; verifyBtn.textContent = 'Checking...'; say('', false);
+    try {
+      let idToken;
+      try { idToken = await fb.confirmPhoneCode(code); }
+      catch (err) { say(fb.explain(err), true); return; }
+      const nameInput = document.getElementById('phoneName');
+      const { response, data } = await fetchJson('/api/auth/firebase', { method: 'POST', body: JSON.stringify({ idToken, name: nameInput ? nameInput.value.trim() : '' }) });
+      if (!response.ok || !data.success) { fb.signOut(); say(data.message || 'Something went wrong. Please try again.', true); return; }
+      say('Welcome! Redirecting…', false);
+      window.location.href = nextAfterAuth();
+    } catch (error) {
+      say('Network error. Please check your connection and try again.', true);
+    } finally {
+      verifyBtn.disabled = false; verifyBtn.textContent = 'Verify and continue';
+    }
+  });
+}
+
+/* Google sign-in (login and signup pages). The button stays hidden until Firebase is ready. */
+function initGoogleButtons() {
+  const buttons = document.querySelectorAll('[data-google-signin]');
+  if (!buttons.length) return;
+  const reveal = () => {
+    const on = window.cwsFirebase && window.cwsFirebase.enabled && window.cwsFirebase.signInWithGoogle;
+    document.querySelectorAll('[data-google-wrap]').forEach((el) => { el.hidden = !on; });
+  };
+  initPhoneSignIn();
+  reveal();
+  document.addEventListener('cws-firebase-ready', reveal);
+  buttons.forEach((btn) => btn.addEventListener('click', async () => {
+    const fb = window.cwsFirebase;
+    const form = document.querySelector('.auth-form');
+    if (!fb || !fb.enabled) return;
+    const label = btn.querySelector('span');
+    const idle = label ? label.textContent : '';
+    btn.disabled = true; if (label) label.textContent = 'Opening Google...';
+    setFormMessage(form, '', false);
+    try {
+      let idToken;
+      try { idToken = await fb.signInWithGoogle(); }
+      catch (err) { setFormMessage(form, fb.explain(err), true); return; }
+      const { response, data } = await fetchJson('/api/auth/firebase', { method: 'POST', body: JSON.stringify({ idToken }) });
+      if (!response.ok || !data.success) {
+        fb.signOut();
+        setFormMessage(form, data.message || 'Something went wrong. Please try again.', true);
+        return;
+      }
+      setFormMessage(form, 'Welcome! Redirecting…', false);
+      window.location.href = nextAfterAuth();
+    } catch (error) {
+      setFormMessage(form, 'Network error. Please check your connection and try again.', true);
+    } finally {
+      btn.disabled = false; if (label) label.textContent = idle;
+    }
+  }));
+}
+initGoogleButtons();
 
 /* ---------- Dashboard ---------- */
 let dashUser = null;
@@ -168,10 +325,26 @@ function renderUserSummary(user, orders, invoices) {
   const paidTotal = orders.filter((o) => o.status === 'paid').reduce((s, o) => s + Number(o.amount || 0), 0);
   const unpaid = invoices.filter((i) => i.status === 'unpaid').length;
   wrapper.innerHTML = `
-    <div class="dashboard-card accent"><span class="dashboard-label">Account</span><h3>${esc(user.name)}</h3><p>${esc(user.email)}</p></div>
+    <div class="dashboard-card accent"><span class="dashboard-label">Account</span><h3>${esc(user.name)}</h3><p>${esc(prettyContact(user.email))}</p></div>
     <div class="dashboard-card"><span class="dashboard-label">Role</span><h3>${user.role === 'admin' ? 'Administrator' : user.role === 'developer' ? 'Developer' : 'Customer'}</h3><p>${user.role === 'admin' ? 'Full access' : user.role === 'developer' ? 'Site health and analytics (read only)' : 'Standard access'}</p></div>
     ${user.role === 'developer' ? '' : `<div class="dashboard-card"><span class="dashboard-label">Orders</span><h3>${orders.length}</h3><p>${user.role === 'admin' ? 'All customers' : 'Your purchases'}</p></div>
     <div class="dashboard-card"><span class="dashboard-label">${user.role === 'admin' ? 'Revenue (paid)' : 'Total paid'}</span><h3>${money(paidTotal)}</h3><p>${unpaid} unpaid invoice${unpaid === 1 ? '' : 's'}</p></div>`}`;
+}
+
+/* Buyer's progress line: Order placed > Payment > Ready. */
+function orderTracker(o) {
+  if (o.status === 'cancelled') return '<p class="tracker-line">This order was cancelled.</p>';
+  const paid = o.status === 'paid';
+  const waiting = o.status === 'pending' ? 'Waiting for you to approve the payment on your phone.' : 'We have your reference and are checking the EcoCash payment.';
+  const last = o.post_id ? 'Ready to download' : 'We start your design';
+  const done = o.post_id
+    ? `Payment confirmed. Your file is ready. ${o.access_code ? `<button type="button" class="mini-btn" data-use-code="${esc(o.access_code)}">Unlock file</button>` : ''}`
+    : 'Payment confirmed. We will contact you on WhatsApp to start the work.';
+  return `<ol class="tracker" aria-label="Order progress">
+      <li class="done"><span>Order placed</span></li>
+      <li class="${paid ? 'done' : 'now'}"><span>Payment</span></li>
+      <li class="${paid ? 'done' : ''}"><span>${last}</span></li>
+    </ol><p class="tracker-line">${paid ? done : waiting}</p>`;
 }
 
 function renderOrdersTable(orders, isAdmin) {
@@ -184,7 +357,7 @@ function renderOrdersTable(orders, isAdmin) {
   body.innerHTML = orders.map((o) => {
     const code = o.access_code
       ? `<span class="access-code inline">${esc(o.access_code)}</span>`
-      : (o.post_id ? '<small>Issued after payment is confirmed</small>' : '—');
+      : (o.post_id ? '<small>Issued after payment is confirmed</small>' : '-');
     let actions = '';
     if (isAdmin) {
       actions = `
@@ -197,9 +370,9 @@ function renderOrdersTable(orders, isAdmin) {
     return `
       <tr>
         <td>#${o.id}</td>
-        <td>${esc(o.item_title ? `${o.item_title} (${o.item_code})` : o.service_name)}${isAdmin ? `<br><small>${esc(o.buyer_name || '')} • ${esc(o.buyer_email || '')}</small>` : ''}</td>
+        <td>${esc(o.item_title ? `${o.item_title} (${o.item_code})` : o.service_name)}${isAdmin ? `<br><small>${esc(o.buyer_name || '')} • ${esc(prettyContact(o.buyer_email))}</small>` : ''}</td>
         <td>${money(o.amount)}<br><small>${esc(o.payment_method === 'ecocash_manual' ? 'EcoCash' : (o.payment_method || ''))}${o.payment_ref ? ' • ' + esc(o.payment_ref) : ''}</small></td>
-        <td>${statusPill(o.status)}</td>
+        <td>${statusPill(o.status)}${isAdmin ? '' : orderTracker(o)}</td>
         <td>${code}</td>
         <td class="row-actions">${actions}</td>
       </tr>`;
@@ -375,10 +548,50 @@ async function refreshInvoices() {
 }
 
 async function refreshOrders() {
-  const { data } = await fetchJson('/api/orders');
-  const orders = data.success ? data.orders : [];
+  const first = await fetchJson('/api/orders');
+  let list = first.data.success ? first.data.orders : [];
+  const asks = list.filter((o) => o.status === 'pending' && o.payment_method !== 'ecocash_manual' && dashUser.role !== 'admin');
+  if (asks.length) {
+    await Promise.all(asks.map((o) => fetchJson(`/api/orders/${o.id}/status`).catch(() => null)));
+    const again = await fetchJson('/api/orders');
+    if (again.data.success) list = again.data.orders;
+  }
+  const orders = list;
   renderOrdersTable(orders, dashUser.role === 'admin');
   renderUserSummary(dashUser, orders, dashInvoices);
+  trackOrderChanges(orders);
+  return orders;
+}
+
+/* Live status: while a payment is waiting, ask the server every 15 seconds and tell the buyer the moment it changes. */
+const lastOrderStatus = {};
+let orderNote = '';
+let watching = false;
+function waitingOrders(orders) { return orders.filter((o) => o.status === 'pending' || o.status === 'awaiting_confirmation'); }
+function trackOrderChanges(orders) {
+  const live = document.getElementById('orderLive');
+  if (!live || !dashUser || dashUser.role === 'admin' || dashUser.role === 'developer') return;
+  const notes = [];
+  orders.forEach((o) => {
+    const before = lastOrderStatus[o.id];
+    if (before && before !== o.status) {
+      if (o.status === 'paid') notes.push(`Good news: payment for order #${o.id} is confirmed.${o.post_id ? ' Your file is ready to unlock.' : ' We will contact you on WhatsApp.'}`);
+      else if (o.status === 'cancelled') notes.push(`Order #${o.id} was cancelled.`);
+    }
+    lastOrderStatus[o.id] = o.status;
+  });
+  if (notes.length) orderNote = notes.join(' ');
+  const waiting = waitingOrders(orders);
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  live.textContent = orderNote || (waiting.length ? `Checking your payment${waiting.length > 1 ? 's' : ''} automatically. Last checked ${time}.` : '');
+  if (waiting.length && !watching) {
+    watching = true;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      const current = await refreshOrders().catch(() => null);
+      if (!current || !waitingOrders(current).length) { clearInterval(timer); watching = false; }
+    }, 15000);
+  }
 }
 
 /* Admin: catalog items */
@@ -443,7 +656,7 @@ async function refreshUsers() {
   const { data } = await fetchJson('/api/admin/users');
   const users = data.success ? data.users : [];
   body.innerHTML = users.map((u) => `
-    <tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td>
+    <tr><td>${esc(u.name)}</td><td>${esc(prettyContact(u.email))}</td><td>${esc(u.role)}</td>
     <td class="row-actions">${u.role === 'admin' ? '' : `<button type="button" class="mini-btn" data-user-role="${u.id}" data-to="${u.role === 'developer' ? 'user' : 'developer'}">${u.role === 'developer' ? 'Remove developer access' : 'Make developer'}</button> <button type="button" class="mini-btn danger" data-user-delete="${u.id}">Remove</button>`}</td></tr>`).join('');
 }
 
@@ -463,7 +676,7 @@ function setupRedeem() {
       msg.textContent = data.message || 'That code is not valid.';
       return;
     }
-    msg.innerHTML = `Unlocked: <strong>${esc(data.item.title)}</strong> (${esc(data.item.item_code)}) — <a class="download-link" href="${esc(window.cwsApiUrl ? window.cwsApiUrl(data.downloadUrl) : data.downloadUrl)}">Download your file</a>`;
+    msg.innerHTML = `Unlocked: <strong>${esc(data.item.title)}</strong> (${esc(data.item.item_code)}) <a class="download-link" href="${esc(window.cwsApiUrl ? window.cwsApiUrl(data.downloadUrl) : data.downloadUrl)}">Download your file</a>`;
   });
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-use-code]');
@@ -680,7 +893,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (data.redirectUrl) { window.location.href = data.redirectUrl; return; }
           statusMsg.style.color = 'var(--accent)';
           statusMsg.innerText = data.message || 'Order received.';
-          setTimeout(() => { window.location.href = '/dashboard.html'; }, 2500);
+          setTimeout(() => { window.location.href = ('/'+(localStorage.getItem('cws_next')||'dashboard.html')); }, 2500);
         } else {
           statusMsg.style.color = '#ef4444';
           statusMsg.innerText = data.message || 'Payment failed. Please try again.';

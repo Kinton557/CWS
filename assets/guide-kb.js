@@ -22,11 +22,11 @@
   /* Destinations: key -> real page / section. */
   KB.dest = {
     home: { label: 'Home', url: 'index.html', words: ['home', 'homepage', 'start', 'main page'] },
-    services: { label: 'Services', url: 'index.html#services', words: ['services', 'what you do', 'what we do', 'offer'] },
+    services: { label: 'Services', url: 'studio.html#services', words: ['services', 'what you do', 'what we do', 'offer'] },
     portfolio: { label: 'Portfolio', url: 'work.html', words: ['portfolio', 'work', 'projects', 'past work', 'examples', 'gallery'] },
     pricing: { label: 'Pricing & booking', url: 'pricing.html', words: ['pricing', 'prices', 'price', 'cost', 'packages', 'rates', 'book', 'booking', 'order'] },
-    creativeconnect: { label: 'CreativeConnect', url: 'creativeconnect.html', words: ['creativeconnect', 'creative connect', 'shop', 'store', 'templates', 'ready-made', 'catalog'] },
-    how: { label: 'How it works', url: 'index.html#how', words: ['how it works', 'how to buy', 'process'] },
+    creativeconnect: { label: 'CreativeConnect', url: 'index.html#catalog', words: ['creativeconnect', 'creative connect', 'shop', 'store', 'templates', 'ready-made', 'catalog'] },
+    how: { label: 'How it works', url: 'studio.html#how', words: ['how it works', 'how to buy', 'process'] },
     about: { label: 'About', url: 'about.html', words: ['about', 'company', 'studio', 'who are you'] },
     contact: { label: 'Contact', url: 'contact.html', words: ['contact', 'reach', 'call', 'email', 'phone', 'whatsapp', 'hours'] },
     login: { label: 'Sign in', url: 'login.html', words: ['sign in', 'log in', 'login'] },
@@ -36,5 +36,14 @@
     privacy: { label: 'Privacy Policy', url: 'privacy.html', words: ['privacy'] }
   };
   root.CWS_KB = KB;
+  // Prices are edited by the admin, so replace the built-in package list with the live one.
+  if (typeof fetch === 'function' && typeof window !== 'undefined') {
+    fetch('/api/services').then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.success || !d.services.length) return;
+      KB.packages = d.services.map(function (p) {
+        return { name: p.name, price: '$' + p.price + ' USD / ZWG equivalent', detail: [p.tagline].concat(p.features).join('. ') };
+      });
+    }).catch(function () { /* keep the built-in list */ });
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = KB;
 })(typeof window !== 'undefined' ? window : globalThis);
