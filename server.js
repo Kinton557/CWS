@@ -379,8 +379,42 @@ if (devEmails.length) {
 /* Middleware                                                          */
 /* ------------------------------------------------------------------ */
 if (IS_PROD) app.set('trust proxy', 1);
-app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
+/* Content-Security-Policy runs in report-only mode first: browsers list anything it would block in the console
+   (F12) without breaking the page. Once the console is quiet on every page, change reportOnly to false. */
+app.use(helmet({
+  crossOriginResourcePolicy: false,
+  contentSecurityPolicy: {
+    useDefaults: false,
+    reportOnly: true,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'https://www.gstatic.com', 'https://www.google.com', 'https://www.googletagmanager.com', 'https://apis.google.com'],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      connectSrc: ["'self'", API_URL, 'https://*.googleapis.com', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.firebaseapp.com'],
+      frameSrc: ["'self'", 'https://www.google.com', 'https://*.firebaseapp.com'],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"]
+    }
+  }
+}));
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || ALLOWED_ORIGINS.includes(origin)), credentials: true }));
+/* Origin check. The login cookie is shared between the pages and the API, so a browser could be tricked
+   into sending a POST from another website. Browsers always say where a request came from (Origin header):
+   if it is not one of our own addresses, refuse it. Server-to-server calls (the Paynow notification) send no
+   Origin header and pass through. */
+const ORIGIN_OK = new Set(ALLOWED_ORIGINS);
+[SITE_URL, BASE_URL, API_URL].forEach((u) => { try { ORIGIN_OK.add(new URL(u).origin); } catch (e) { /* ignore bad value */ } });
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = req.get('origin');
+  if (!origin || ORIGIN_OK.has(origin)) return next();
+  try { if (new URL(origin).host === req.get('host')) return next(); } catch (e) { /* malformed Origin: refuse below */ }
+  if (!IS_PROD && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return next();
+  res.status(403).json({ success: false, message: 'Request blocked: it did not come from this website.' });
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 /* ---- Sign-in that survives restarts -------------------------------- */
@@ -1512,7 +1546,8 @@ app.post('/api/admin/community/verify/:uid', requireAuth, requireAdmin, (req, re
 const PUBLIC_EXT = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.gif', '.webmanifest']);
 const PRIVATE_FILES = new Set(['server.js']); // server.js must never be downloadable
 app.use((req, res, next) => {
-  const requested = decodeURIComponent(req.path);
+  let requested;
+  try { requested = decodeURIComponent(req.path); } catch (e) { return res.status(404).send('Not found'); }
   const first = requested.split('/')[1] || '';
   if (requested === '/' || requested.startsWith('/api/')) return next();
   if (requested.split('/').some((seg) => seg.startsWith('.'))) return res.status(404).send('Not found');
