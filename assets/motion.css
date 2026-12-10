@@ -1,0 +1,69 @@
+/* CWS cursor-reactive motion. Pairs with assets/motion.js.
+   Everything here only applies once motion.js adds .mv-on to <html>, and never under reduced motion. */
+
+/* 1. Hero depth: the design cards float at different depths and tilt toward the pointer */
+.mv-on .mv-scene{perspective:900px;transform-style:preserve-3d}
+.mv-on .mv-layer{
+  --depth:14;--tilt:7;
+  transform:
+    translate3d(calc(var(--px,0) * var(--depth) * 1px), calc(var(--py,0) * var(--depth) * 1px), 0)
+    rotateX(calc(var(--py,0) * var(--tilt) * -1deg))
+    rotateY(calc(var(--px,0) * var(--tilt) * 1deg));
+  will-change:transform;
+  backface-visibility:hidden;
+}
+/* depth per layer: the big card moves least, the small one most, the swoosh drifts the other way */
+.mv-on .mv-layer[data-mv="back"]{--depth:-10;--tilt:0}
+.mv-on .mv-layer[data-mv="1"]{--depth:10;--tilt:5}
+.mv-on .mv-layer[data-mv="2"]{--depth:22;--tilt:8}
+.mv-on .mv-layer[data-mv="3"]{--depth:34;--tilt:10}
+
+/* light sheen that slides across each card as the pointer moves */
+.mv-on .mv-layer[data-mv]:not([data-mv="back"])::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(circle at calc(50% + var(--px,0) * 45%) calc(50% + var(--py,0) * 45%), rgba(255,255,255,.28), rgba(255,255,255,0) 58%);
+  mix-blend-mode:soft-light;
+}
+
+/* 2. Spotlight that follows the pointer, behind the page content */
+.mv-glow{
+  position:fixed;left:0;top:0;width:520px;height:520px;margin:-260px 0 0 -260px;
+  z-index:-1;pointer-events:none;opacity:0;
+  background:radial-gradient(circle, var(--accent-soft) 0%, rgba(0,0,0,0) 65%);
+  transition:opacity .5s var(--ease);
+  will-change:transform;
+}
+.mv-glow.on{opacity:1}
+
+/* 3. Cards: tilt toward the pointer with a moving highlight (mouse and pen only) */
+@media (hover:hover) and (pointer:fine){
+  .mv-on .creativeconnect-card-item,
+  .mv-on .work-item{
+    transform:perspective(900px) translateY(var(--lift,0px)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
+    transition:transform .18s var(--ease), box-shadow var(--t);
+    will-change:transform;
+  }
+  .mv-on .creativeconnect-card-item:hover,
+  .mv-on .work-item:hover{--lift:-4px}
+  .mv-on .creativeconnect-card-item.mv-reset,
+  .mv-on .work-item.mv-reset{transition:transform .45s var(--ease), box-shadow var(--t)}
+  .mv-on .creativeconnect-card-item::after,
+  .mv-on .work-item::after{
+    content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;
+    background:radial-gradient(circle at var(--sx,50%) var(--sy,50%), rgba(255,255,255,.16), rgba(255,255,255,0) 55%);
+    transition:opacity .3s var(--ease);
+  }
+  .mv-on .creativeconnect-card-item{position:relative}
+  .mv-on .creativeconnect-card-item:hover::after,
+  .mv-on .work-item:hover::after{opacity:1}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .mv-glow{display:none}
+  .mv-on .mv-layer,
+  .mv-on .creativeconnect-card-item,
+  .mv-on .work-item{transform:none !important}
+}
+
+/* let touch users still scroll vertically while a finger drags across the hero */
+.mv-on .mv-hero{touch-action:pan-y}
