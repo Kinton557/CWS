@@ -57,3 +57,16 @@ To take real money you need your own EcoCash merchant account and EcoCash's prod
 ## New Firebase project + reCAPTCHA
 Firebase: console.firebase.google.com > Add project > Build > Authentication > Get started > turn on Email/Password > Settings > Authorized domains (add cwsmultimediaconnect.co.zw, www., and cws-main.onrender.com) > Project settings > Your apps > Web app, then copy apiKey, authDomain, projectId and appId into assets/firebase-config.js and set FIREBASE_PROJECT_ID on the server.
 reCAPTCHA: Google Cloud console > Fraud Defense (reCAPTCHA) > create a Website key of type Challenge (v2 checkbox) for cwsmultimediaconnect.co.zw, www., localhost and cws-main.onrender.com. Put the Key ID in assets/recaptcha-config.js (siteKey). Put the key's legacy secret key in RECAPTCHA_SECRET (server .env / Render). Set both or neither: a secret without a site key blocks every login.
+
+
+## Designers marketplace (designers.html, designer-hub.html, market.js)
+Designers sign up, pay Designer Premium (EcoCash), upload ID photos for verification, then post portfolio work and sell designs. Buyers pay by EcoCash; each sale is split automatically (default 20% CWS, 80% designer) and shown in Dashboard > Designers marketplace, where you mark each designer payout as paid after sending the EcoCash.
+- No new setup is needed beyond the existing EcoCash (EIP_*) values. Sandbox works for testing; swap to production credentials later.
+- ID check: set `ANTHROPIC_API_KEY` (and optionally `VERIFY_MODEL`) on Render. The AI only pre-screens (readable, name match, ID format, duplicate ID, screen photo, selfie); an admin always approves or rejects. Without the key every check goes to manual review.
+- ID photos live in `data/verification/` (never public) and are deleted when you approve or reject. Attach the Render persistent disk so the database, `uploads/` and `deliverables/` survive deploys.
+- Change the commission in Dashboard > Designers marketplace. Past sales keep the percentage they were sold at.
+
+## Slow or blocked mobile data
+- Images were shrunk (about 2.5 MB to 1.2 MB on the home page), Google Fonts no longer block the page, and `assets/api-base.js` now retries public requests and falls back to https://cws-main.onrender.com if api.cwsmultimediaconnect.co.zw cannot be reached on a network.
+- The free Render server sleeps after 15 minutes. Add a free UptimeRobot monitor on `https://api.cwsmultimediaconnect.co.zw/api/health` (every 5 minutes) so the first visitor does not wait about a minute.
+- In GitHub Pages settings turn on **Enforce HTTPS**. If it still fails only on one network, remove any AAAA (IPv6) DNS records at OneDomain that do not point to GitHub, and test from that network.

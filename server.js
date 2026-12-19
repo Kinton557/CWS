@@ -230,6 +230,11 @@ function priceForService(name) {
 const nowIso = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const priceToNumber = (price) => Number(String(price || '0').replace(/[^0-9.]/g, '')) || 0;
 const clean = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
+// Helpers that other parts of this file already call (phone sign-in accounts, order invoices, share pages).
+const escHtml = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const phoneKey = (digits) => `phone-${String(digits).replace(/\D/g, '')}@phone.invalid`;
+const isPhoneKey = (email) => /^phone-\d+@phone\.invalid$/.test(String(email || ''));
+const displayContact = (email) => { const m = /^phone-(\d+)@phone\.invalid$/.exec(String(email || '')); return m ? `+${m[1]}` : String(email || ''); };
 const safeFileName = (name) => path.basename(String(name || '')).replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 120);
 
 function nextItemCode() {
@@ -297,13 +302,16 @@ function createInvoiceForOrder(order, user) {
   return result.lastInsertRowid;
 }
 
+let market = null; // designers marketplace (market.js), set up near the end of this file
 function markOrderPaid(orderId) {
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!order) return null;
-  const code = order.access_code || (order.post_id ? generateAccessCode() : null);
+  const code = order.access_code || ((order.post_id || order.work_id) ? generateAccessCode() : null);
   db.prepare("UPDATE orders SET status = 'paid', access_code = ?, paid_at = ? WHERE id = ?").run(code, nowIso(), orderId);
   db.prepare("UPDATE invoices SET status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status != 'void'").run(orderId);
-  return db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  const paid = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  if (market && paid.work_id) { try { market.recordSale(paid); } catch (e) { console.error('Could not record marketplace sale', e); } }
+  return paid;
 }
 
 function seedCatalog() {
@@ -981,10 +989,10 @@ app.get('/api/orders', requireAuth, (req, res) => {
 // Create an order for a catalog item (postId) or a priced service (serviceName). Amounts are always set by the server.
 async function createOrderHandler(req, res) {
   try {
-    const { postId, serviceName, paymentMethod, phone, paymentRef } = req.body || {};
+    const { postId, workId, serviceName, paymentMethod, phone, paymentRef } = req.body || {};
     const method = ['ecocash_manual', 'ecocash', 'innbucks', 'zimswitch', 'paygo'].includes(paymentMethod) ? paymentMethod : 'ecocash_manual';
 
-    let title; let amount; let resolvedPostId = null;
+    let title; let amount; let resolvedPostId = null; let resolvedWorkId = null;
     if (postId) {
       const post = db.prepare('SELECT * FROM design_posts WHERE id = ?').get(Number(postId));
       if (!post) return res.status(404).json({ success: false, message: 'That design no longer exists.' });
@@ -992,6 +1000,10 @@ async function createOrderHandler(req, res) {
       title = `${post.title} (${post.item_code})`;
       amount = priceToNumber(post.price);
       resolvedPostId = post.id;
+    } else if (workId) {
+      const w = market.workForPurchase(workId, req.session.user);
+      if (w.error) return res.status(w.code).json({ success: false, message: w.error });
+      title = w.title; amount = w.work.price; resolvedWorkId = w.work.id;
     } else if (serviceName && priceForService(serviceName)) {
       ({ title, amount } = priceForService(serviceName));
     } else {
@@ -1017,9 +1029,9 @@ async function createOrderHandler(req, res) {
 
     const user = req.session.user;
     const info = db.prepare(`
-      INSERT INTO orders (user_id, post_id, service_name, amount, status, payment_method, payment_ref)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(user.id, resolvedPostId, title, amount, manual ? 'awaiting_confirmation' : 'pending', method, manual ? clean(paymentRef, 60) : '');
+      INSERT INTO orders (user_id, post_id, work_id, service_name, amount, status, payment_method, payment_ref)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(user.id, resolvedPostId, resolvedWorkId, title, amount, manual ? 'awaiting_confirmation' : 'pending', method, manual ? clean(paymentRef, 60) : '');
     const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(info.lastInsertRowid);
     createInvoiceForOrder(order, user);
 
@@ -1129,14 +1141,22 @@ function findPaidOrderByCode(code, user) {
   return order;
 }
 
+// What the buyer receives for a paid order: a catalog design (design_posts) or a designer's work (market.js).
+function deliverableFor(order) {
+  if (order.work_id) return market ? market.deliverableForOrder(order) : null;
+  const post = db.prepare('SELECT * FROM design_posts WHERE id = ?').get(order.post_id);
+  if (!post || !post.file_name) return null;
+  return { title: post.title, itemCode: post.item_code, format: post.format, file: path.join(deliverablesDir, path.basename(post.file_name)) };
+}
+
 app.post('/api/redeem', requireAuth, (req, res) => {
   const order = findPaidOrderByCode(req.body && req.body.code, req.session.user);
   if (!order) return res.status(404).json({ success: false, message: 'That code is not valid for your account. Check it and try again.' });
-  const post = db.prepare('SELECT * FROM design_posts WHERE id = ?').get(order.post_id);
-  if (!post || !post.file_name) return res.status(404).json({ success: false, message: 'The file for this design is not available yet. Please contact us on WhatsApp.' });
+  const item = deliverableFor(order);
+  if (!item) return res.status(404).json({ success: false, message: 'The file for this design is not available yet. Please contact us on WhatsApp.' });
   res.json({
     success: true,
-    item: { title: post.title, item_code: post.item_code, format: post.format },
+    item: { title: item.title, item_code: item.itemCode, format: item.format },
     downloadUrl: `/api/download/${encodeURIComponent(order.access_code)}`
   });
 });
@@ -1144,11 +1164,9 @@ app.post('/api/redeem', requireAuth, (req, res) => {
 app.get('/api/download/:code', requireAuth, (req, res) => {
   const order = findPaidOrderByCode(req.params.code, req.session.user);
   if (!order) return res.status(404).send('Invalid code.');
-  const post = db.prepare('SELECT * FROM design_posts WHERE id = ?').get(order.post_id);
-  if (!post || !post.file_name) return res.status(404).send('File not available.');
-  const filePath = path.join(deliverablesDir, path.basename(post.file_name));
-  if (!fs.existsSync(filePath)) return res.status(404).send('File not available.');
-  res.download(filePath, safeFileName(`${post.item_code}-${post.title}${path.extname(filePath)}`));
+  const item = deliverableFor(order);
+  if (!item || !fs.existsSync(item.file)) return res.status(404).send('File not available.');
+  res.download(item.file, safeFileName(`${item.itemCode}-${item.title}${path.extname(item.file)}`));
 });
 
 // Paynow calls this when a payment changes status. We verify the hash before trusting it.
@@ -1520,8 +1538,8 @@ app.get('/api/community/me', requireAuth, (req, res) => {
   res.json({ success: true, premium, pending, verified: !!p.verified, requested: !!p.verify_requested, price: getNumberSetting('premium_price'), days: getNumberSetting('premium_days') });
 });
 app.post('/api/community/verify-request', requireAuth, requirePremium, (req, res) => {
-  db.prepare('INSERT INTO designer_profiles (user_id, verify_requested) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET verify_requested = 1').run(req.session.user.id);
-  res.json({ success: true });
+  // Verification now needs an ID check: it lives in the Designer hub.
+  res.status(410).json({ success: false, message: 'Verification now uses an ID check. Open the Designer hub (designer-hub.html) to verify.' });
 });
 app.get('/api/community/chat', requireAuth, requirePremium, (req, res) => {
   const after = Number(req.query.after) || 0;
@@ -1544,7 +1562,10 @@ app.post('/api/admin/community/verify/:uid', requireAuth, requireAdmin, (req, re
 });
 
 const PUBLIC_EXT = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.gif', '.webmanifest']);
-const PRIVATE_FILES = new Set(['server.js']); // server.js must never be downloadable
+market = require('./market')({ app, db, express, rateLimit, fs, path, clean, nowIso, safeFileName, requireAuth, requireAdmin, isPremium, getSetting, getNumberSetting, setSetting,
+  addColumnIfMissing, uploadsDir, deliverablesDir, dataDir, assetUrl, relAsset, SETTING_DEFAULTS, SESSION_SECRET });
+
+const PRIVATE_FILES = new Set(['server.js', 'market.js']); // server.js must never be downloadable
 app.use((req, res, next) => {
   let requested;
   try { requested = decodeURIComponent(req.path); } catch (e) { return res.status(404).send('Not found'); }

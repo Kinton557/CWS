@@ -28,7 +28,7 @@ nav button{flex:1;background:none;border:0;color:var(--mu);padding:14px 0;font:6
 <p class="mu">Or pay manually to EcoCash 0774274544 and enter the reference:</p><input id="rf" maxlength="60" placeholder="EcoCash reference"><button class="btn g" id="payM">I have paid</button>
 <p class="mu" id="pmsg2"></p><p class="mu" id="pend"></p></div>
 <div id="room" hidden><div id="msgs" style="max-height:52vh;overflow:auto"></div><div class="card"><input id="cm" maxlength="500" placeholder="Message designers"><button class="btn" id="send">Send</button></div></div></section>
-<section id="v-me" hidden><div class="card"><h3 id="who"></h3><p class="mu" id="role"></p><a class="btn g" href="dashboard.html">Open dashboard</a> <a class="btn g" href="index.html">CreativeConnect</a><br><button class="btn" id="out">Log out</button></div><div class="card" id="vcard" hidden></div><div class="card" id="admin" hidden></div></section>
+<section id="v-me" hidden><div class="card"><h3 id="who"></h3><p class="mu" id="role"></p><a class="btn g" href="dashboard.html">Open dashboard</a> <a class="btn g" href="index.html">CreativeConnect</a> <a class="btn g" href="designer-hub.html">Designer hub</a><br><button class="btn" id="out">Log out</button></div><div class="card" id="vcard" hidden></div><div class="card" id="admin" hidden></div></section>
 </div></main>
 <nav id="tabs" hidden><button id="t-feed" class="on">Feed</button><button id="t-chat">Chat</button><button id="t-me">Me</button></nav>
 <script>
@@ -60,8 +60,7 @@ function api(m,u,b){return fetch(u,{method:m,credentials:'include',headers:b?{'C
 var _tab=tab;tab=function(n){_tab(n);if(n==='chat')chatLoad(true)};
 function refresh(){return api('GET','/api/community/me').then(function(d){if(!d.success)return;st=d;$('lock').hidden=d.premium;$('room').hidden=!d.premium;
  $('pend').textContent=d.pending&&!d.premium?'Your payment is pending confirmation. Premium unlocks as soon as it is confirmed.':'';
- var v=$('vcard');v.hidden=!d.premium;v.innerHTML='<h3>Verified badge</h3><p class="mu">'+(d.verified?'You are verified':d.requested?'Request sent. We will review it soon.':'Premium members can ask to be verified.')+'</p>'+(d.verified||d.requested?'':'<button class="btn" id="vreq">Request verification</button>');
- if($('vreq'))$('vreq').onclick=function(){api('POST','/api/community/verify-request',{}).then(refresh)};
+ var v=$('vcard');v.hidden=!d.premium;v.innerHTML='<h3>Verified badge</h3><p class="mu">'+(d.verified?'You are verified':d.requested?'Request sent. We will review it soon.':'Verify your ID in the Designer hub to get your badge and start selling.')+'</p>'+(d.verified||d.requested?'':'<a class="btn" href="designer-hub.html">Open Designer hub</a>');
  if(me&&me.role==='admin')adminLoad()}).catch(function(){})}
 function adminLoad(){api('GET','/api/admin/community/verify').then(function(d){var a=$('admin');a.hidden=false;a.innerHTML='<h3>Verification requests</h3>'+((d.requests||[]).map(function(x){return '<p>'+esc(x.name)+' ('+esc(x.email)+')<br><button class="btn" data-v="'+x.user_id+'" data-a="1">Approve</button> <button class="btn g" data-v="'+x.user_id+'" data-a="0">Reject</button></p>'}).join('')||'<p class="mu">No pending requests.</p>')})}
 $('admin').onclick=function(e){var t=e.target;if(t.dataset&&t.dataset.v)api('POST','/api/admin/community/verify/'+t.dataset.v,{approve:t.dataset.a==='1'}).then(adminLoad)};

@@ -1,3 +1,8 @@
+## Designers marketplace + mobile data fixes
+- NEW designers.html (browse and buy), designer-hub.html (Premium, ID verification, post and sell, earnings), Dashboard > Designers marketplace (approvals, sales, commission, payouts), market.js (server part).
+- FIXED a crash that made every order and share link fail (missing helpers displayContact, isPhoneKey, phoneKey, escHtml in server.js).
+- FIXED mobile data: smaller images, non-blocking fonts, retrying API calls with fallback address, faster service worker.
+
 # CWS Multimedia Connect: modernisation summary
 
 ## New files
