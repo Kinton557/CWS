@@ -81,7 +81,7 @@
     modal.classList.add('open');
   }
   function finish(res, orderId) {
-    if (res.status === 'login') { try { localStorage.setItem('cws_next', 'designers.html'); } catch (e) { /* ignore */ } say(''); $('mkMsg').innerHTML = 'Please <a href="login.html?next=designers.html">sign in</a> or <a href="signup.html">create an account</a> to buy.'; return; }
+    if (res.status === 'login') { try { 0; } catch (e) { /* ignore */ } say(''); $('mkMsg').innerHTML = 'Please <a href="login.html?next=designers.html">sign in</a> or <a href="signup.html">create an account</a> to buy.'; return; }
     if (res.status === 'paid') {
       $('mkBuyForm').hidden = true; $('mkDone').hidden = false; $('mkDoneMsg').textContent = 'Payment received. Getting your file ready…';
       M.download(res.orderId).then(function (d) {

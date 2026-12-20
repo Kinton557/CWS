@@ -116,7 +116,7 @@
 
   function reload() {
     return M.api('GET', '/api/designer/me').then(function (d) {
-      if (d._status === 401) { hub.innerHTML = '<section class="mk-card-box"><h3>Become a CreativeConnect designer</h3><p>Sign in or create a free account. Verify your ID, get 3 days free with everything unlocked, then keep selling with Premium. CWS keeps a small share of each sale.</p><div class="mk-actions"><a class="btn-primary" id="goLogin" href="login.html?next=designer-hub.html">Sign in</a><a class="btn-secondary" href="signup.html">Create account</a></div></section>'; $('goLogin').onclick = function () { try { localStorage.setItem('cws_next', 'designer-hub.html'); } catch (e) { /* ignore */ } }; return; }
+      if (d._status === 401) { hub.innerHTML = '<section class="mk-card-box"><h3>Become a CreativeConnect designer</h3><p>Sign in or create a free account. Verify your ID, get 3 days free with everything unlocked, then keep selling with Premium. CWS keeps a small share of each sale.</p><div class="mk-actions"><a class="btn-primary" id="goLogin" href="login.html?next=designer-hub.html">Sign in</a><a class="btn-secondary" href="signup.html">Create account</a></div></section>'; $('goLogin').onclick = function () { try { 0; } catch (e) { /* ignore */ } }; return; }
       if (!d.success) { hub.innerHTML = '<p class="mk-empty">Could not load. Check your connection and refresh.</p>'; return; }
       me = d; render();
     }).catch(function () { hub.innerHTML = '<p class="mk-empty">Could not reach the server. Check your connection and refresh.</p>'; });

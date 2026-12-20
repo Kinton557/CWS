@@ -107,7 +107,7 @@ async function waitForEcoCash(orderId, box, firstMessage) {
     const { data } = await fetchJson(`/api/orders/${encodeURIComponent(orderId)}/status`);
     if (data.status === 'paid') {
       box.innerText = 'Payment received. Thank you! Taking you to your dashboard…';
-      setTimeout(() => { window.location.href = ('/'+(localStorage.getItem('cws_next')||'dashboard.html')); }, 2000);
+      setTimeout(() => { window.location.href = ('/'+takeNext()); }, 2000);
       return;
     }
     if (data.status === 'cancelled') {
@@ -154,7 +154,7 @@ function setFormMessage(form, text, isError) {
 function nextAfterAuth() {
   const next = new URLSearchParams(window.location.search).get('next');
   // Only allow same-site relative pages such as index.html
-  return next && /^[a-z0-9_-]+\.html$/i.test(next) ? '/' + next : ('/'+(localStorage.getItem('cws_next')||'dashboard.html'));
+  return next && /^[a-z0-9_-]+\.html$/i.test(next) ? '/' + next : ('/'+takeNext());
 }
 
 async function submitAuth(form, endpoint, payload, busyText, idleText, okText) {
@@ -893,7 +893,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (data.redirectUrl) { window.location.href = data.redirectUrl; return; }
           statusMsg.style.color = 'var(--accent)';
           statusMsg.innerText = data.message || 'Order received.';
-          setTimeout(() => { window.location.href = ('/'+(localStorage.getItem('cws_next')||'dashboard.html')); }, 2500);
+          setTimeout(() => { window.location.href = ('/'+takeNext()); }, 2500);
         } else {
           statusMsg.style.color = '#ef4444';
           statusMsg.innerText = data.message || 'Payment failed. Please try again.';
@@ -939,3 +939,4 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (document.body.dataset.page === 'dashboard') loadDashboard();
 });
+function takeNext(){var n=null;try{n=localStorage.getItem('cws_next');localStorage.removeItem('cws_next')}catch(e){}return n==='app.html'?n:'dashboard.html'}

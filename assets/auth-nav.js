@@ -27,8 +27,9 @@
     .then(function (d) {
       if (d && d.authenticated && d.user) {
         write(d.user); paint(d.user);
-        if (/^(login|signup)\.html$/.test(page)) location.replace((localStorage.getItem('cws_next')||'dashboard.html'));
+        if (/^(login|signup)\.html$/.test(page)) location.replace(takeNext());
       } else { write(null); paint(null); }
     })
     .catch(function () { /* server asleep or offline: keep what we have, do not sign out */ });
 })();
+function takeNext(){var n=null;try{n=localStorage.getItem('cws_next');localStorage.removeItem('cws_next')}catch(e){}return n==='app.html'?n:'dashboard.html'}
