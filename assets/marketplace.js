@@ -6,11 +6,23 @@
   function initials(n) { return esc(String(n || '?').trim().charAt(0).toUpperCase()); }
   function avatar(d) { return d.avatar ? '<img class="mk-avatar" loading="lazy" src="' + esc(d.avatar) + '" alt="">' : '<span class="mk-avatar" aria-hidden="true">' + initials(d.name) + '</span>'; }
 
+  var Z = window.cwsZig;
+  function priceText(usd) {
+    if (Z && Z.mode() === 'ZWG' && Z.rate()) return esc(Z.fmt(usd)) + '<small class="mk-help" style="display:block;font-weight:400">' + M.money(usd) + '</small>';
+    return M.money(usd);
+  }
+  function curButton() {
+    var b = $('mkCur'); if (!Z || !Z.rate()) return;
+    b.hidden = false; b.textContent = Z.mode() === 'ZWG' ? 'Prices in ZiG (tap for USD)' : 'Show prices in ZiG';
+  }
+  if (Z) Z.load().then(function () { curButton(); if (works.length) $('mkGrid').innerHTML = works.map(card).join(''); });
+  $('mkCur').addEventListener('click', function () { Z.setMode(Z.mode() === 'ZWG' ? 'USD' : 'ZWG'); curButton(); $('mkGrid').innerHTML = works.map(card).join(''); });
+
   function card(w) {
     return '<article class="mk-card"><img loading="lazy" decoding="async" src="' + esc(w.preview) + '" alt="' + esc(w.title) + '">' +
       '<div class="mk-card-body"><span class="mk-tag" style="align-self:flex-start">' + esc(w.category) + '</span><h3>' + esc(w.title) + '</h3>' +
       '<a class="mk-by" href="designers.html?d=' + w.designer.id + '">by ' + esc(w.designer.name) + ' <span class="mk-badge">✓ Verified</span></a>' +
-      '<div class="mk-row">' + (w.for_sale ? '<span class="mk-price">' + M.money(w.price) + '</span><button type="button" class="mk-buy" data-buy="' + w.id + '">Buy</button>' : '<span class="mk-tag">Portfolio</span>') + '</div></div></article>';
+      '<div class="mk-row">' + (w.for_sale ? '<span class="mk-price">' + priceText(w.price) + '</span><button type="button" class="mk-buy" data-buy="' + w.id + '">Buy</button>' : '<span class="mk-tag">Portfolio</span>') + '</div></div></article>';
   }
 
   var works = [];
@@ -60,7 +72,7 @@
   function close() { modal.classList.remove('open'); current = null; }
   function openBuy(w) {
     current = w; $('mkBuyForm').hidden = false; $('mkDone').hidden = true; say('');
-    $('mkBuyTitle').textContent = w.title; $('mkBuyPrice').textContent = M.money(w.price); $('mkBuyImg').src = w.preview;
+    $('mkBuyTitle').textContent = w.title; $('mkBuyPrice').textContent = M.money(w.price); $('mkBuyZig').textContent = ''; if (Z) Z.load().then(function () { if (Z.rate()) $('mkBuyZig').textContent = '≈ ' + Z.fmt(w.price) + ' at the RBZ rate. You pay in USD.'; }); $('mkBuyImg').src = w.preview;
     M.config().then(function (c) {
       $('mkPromptBox').hidden = !c.ecocashPrompt; $('mkManualBox').hidden = !!c.ecocashPrompt;
       $('mkManualNum').textContent = c.ecocash || '0774274544';

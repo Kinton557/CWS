@@ -70,3 +70,13 @@ Designers sign up, pay Designer Premium (EcoCash), upload ID photos for verifica
 - Images were shrunk (about 2.5 MB to 1.2 MB on the home page), Google Fonts no longer block the page, and `assets/api-base.js` now retries public requests and falls back to https://cws-main.onrender.com if api.cwsmultimediaconnect.co.zw cannot be reached on a network.
 - The free Render server sleeps after 15 minutes. Add a free UptimeRobot monitor on `https://api.cwsmultimediaconnect.co.zw/api/health` (every 5 minutes) so the first visitor does not wait about a minute.
 - In GitHub Pages settings turn on **Enforce HTTPS**. If it still fails only on one network, remove any AAAA (IPv6) DNS records at OneDomain that do not point to GitHub, and test from that network.
+
+
+## ZiG exchange rate (rates.js, assets/zig.js)
+- The site shows the Reserve Bank of Zimbabwe official USD to ZiG mid rate in a slim bar on public pages, a "Show prices in ZiG" switch on the Designers page, and a ZiG amount in the buy window and the designer's price box. Everything is still charged in USD.
+- Get a free key at allratestoday.com/register and add it on Render as `RATES_API_KEY`. The server refreshes the rate at most every 8 hours (about 90 of the 300 free monthly requests) and keeps showing the last known rate if the source is down. Without a key the rate is simply hidden.
+- The RBZ publishes once on each business morning, so the bar always shows the date of the rate. Weekends and holidays show the last published rate.
+
+## Designer free trial
+- Designers verify their ID for free. The moment you approve them, they get 3 days (setting `designer_trial_days`) of full access: post, sell and be listed. After that their designs are hidden until they pay Designer Premium. Past buyers can still download what they paid for.
+- One trial per person: an account whose ID number was already used on a trial gets no second trial, and the AI check flags the duplicate ID for you.

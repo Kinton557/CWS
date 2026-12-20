@@ -1565,7 +1565,9 @@ const PUBLIC_EXT = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.w
 market = require('./market')({ app, db, express, rateLimit, fs, path, clean, nowIso, safeFileName, requireAuth, requireAdmin, isPremium, getSetting, getNumberSetting, setSetting,
   addColumnIfMissing, uploadsDir, deliverablesDir, dataDir, assetUrl, relAsset, SETTING_DEFAULTS, SESSION_SECRET });
 
-const PRIVATE_FILES = new Set(['server.js', 'market.js']); // server.js must never be downloadable
+require('./rates')({ app, fs, path, dataDir });
+
+const PRIVATE_FILES = new Set(['server.js', 'market.js', 'rates.js']); // server.js must never be downloadable
 app.use((req, res, next) => {
   let requested;
   try { requested = decodeURIComponent(req.path); } catch (e) { return res.status(404).send('Not found'); }

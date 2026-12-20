@@ -1,3 +1,7 @@
+## ZiG rate + designer free trial
+- NEW rates.js and assets/zig.js: RBZ official USD to ZiG rate (needs RATES_API_KEY), shown on public pages, the Designers page toggle, buy window and hub.
+- NEW 3-day free trial for designers (starts when their ID is approved), then Designer Premium. ID check is now free for everyone.
+
 ## Designers marketplace + mobile data fixes
 - NEW designers.html (browse and buy), designer-hub.html (Premium, ID verification, post and sell, earnings), Dashboard > Designers marketplace (approvals, sales, commission, payouts), market.js (server part).
 - FIXED a crash that made every order and share link fail (missing helpers displayContact, isPhoneKey, phoneKey, escHtml in server.js).

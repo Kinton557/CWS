@@ -12,6 +12,7 @@ module.exports = function initMarket(ctx) {
     getSetting, getNumberSetting, setSetting, addColumnIfMissing, uploadsDir, deliverablesDir, dataDir, assetUrl, relAsset, SETTING_DEFAULTS, SESSION_SECRET } = ctx;
 
   SETTING_DEFAULTS.market_fee_percent = '20';
+  SETTING_DEFAULTS.designer_trial_days = '3';
   const VERIFY_MODEL = process.env.VERIFY_MODEL || 'claude-sonnet-5-5';
   const verifyDir = path.join(dataDir, 'verification'); // inside data/: never served publicly
   if (!fs.existsSync(verifyDir)) fs.mkdirSync(verifyDir, { recursive: true });
@@ -52,7 +53,7 @@ module.exports = function initMarket(ctx) {
     ['designer_profiles', 'tagline TEXT DEFAULT \'\''], ['designer_profiles', 'avatar TEXT DEFAULT \'\''], ['designer_profiles', 'whatsapp TEXT DEFAULT \'\''],
     ['designer_profiles', 'id_status TEXT DEFAULT \'none\''], ['designer_profiles', 'id_hash TEXT'], ['designer_profiles', 'id_masked TEXT DEFAULT \'\''],
     ['designer_profiles', 'id_report TEXT DEFAULT \'\''], ['designer_profiles', 'id_note TEXT DEFAULT \'\''], ['designer_profiles', 'id_checked_at TEXT'],
-    ['designer_profiles', 'consent_at TEXT'], ['orders', 'work_id INTEGER']]
+    ['designer_profiles', 'consent_at TEXT'], ['designer_profiles', 'trial_started_at TEXT'], ['orders', 'work_id INTEGER']]
     .forEach(([t, def]) => addColumnIfMissing(t, def.split(' ')[0], def.split(' ').slice(1).join(' ')));
   // A restart in the middle of an AI check would leave the designer stuck on "checking".
   db.prepare("UPDATE designer_profiles SET id_status = 'review' WHERE id_status = 'checking'").run();
@@ -61,10 +62,21 @@ module.exports = function initMarket(ctx) {
   const feePercent = () => Math.min(90, Math.max(0, Number(getSetting('market_fee_percent'))));
   const money = (n) => Math.round(Number(n || 0) * 100) / 100;
   const cutoff = () => new Date(Date.now() - getNumberSetting('premium_days') * 864e5).toISOString().slice(0, 19).replace('T', ' ');
-  const PREM_SQL = "(u.role = 'admin' OR EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.service_name LIKE 'Designer Premium%' AND o.status = 'paid' AND o.paid_at >= ?))";
+  const trialDays = () => getNumberSetting('designer_trial_days');
+  const trialCutoff = () => new Date(Date.now() - trialDays() * 864e5).toISOString().slice(0, 19).replace('T', ' ');
+  // A designer can sell while they have Premium OR a running free trial (the trial starts when their ID is approved).
+  const ACCESS_SQL = "(u.role = 'admin' OR d.trial_started_at >= ? OR EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.service_name LIKE 'Designer Premium%' AND o.status = 'paid' AND o.paid_at >= ?))";
+  const accessParams = () => [trialCutoff(), cutoff()];
+  function trialInfo(p) {
+    if (!p.trial_started_at) return { started: false, active: false, days: trialDays(), daysLeft: 0, endsAt: null };
+    const ends = new Date(p.trial_started_at.replace(' ', 'T') + 'Z').getTime() + trialDays() * 864e5;
+    const left = ends - Date.now();
+    return { started: true, active: left > 0, days: trialDays(), daysLeft: Math.max(0, Math.ceil(left / 864e5)), endsAt: new Date(ends).toISOString() };
+  }
+  const hasAccess = (u) => isPremium(u) || trialInfo(getProfile(u.id)).active;
   const getProfile = (uid) => db.prepare('SELECT * FROM designer_profiles WHERE user_id = ?').get(uid) || {};
   const ensureProfile = (uid) => db.prepare('INSERT OR IGNORE INTO designer_profiles (user_id) VALUES (?)').run(uid);
-  const canPost = (u) => isPremium(u) && !!getProfile(u.id).verified;
+  const canPost = (u) => hasAccess(u) && !!getProfile(u.id).verified;
 
   const publicWork = (w) => ({
     id: w.id, title: w.title, category: w.category, description: w.description, price: w.for_sale ? money(w.price) : 0,
@@ -80,7 +92,7 @@ module.exports = function initMarket(ctx) {
   });
 
   app.get('/api/market/works', (req, res) => {
-    const where = ["w.status = 'active'", 'd.verified = 1', PREM_SQL]; const params = [cutoff()];
+    const where = ["w.status = 'active'", 'd.verified = 1', ACCESS_SQL]; const params = accessParams();
     if (req.query.sale === '1') where.push('w.for_sale = 1');
     if (req.query.category && CATEGORIES.includes(String(req.query.category))) { where.push('w.category = ?'); params.push(String(req.query.category)); }
     if (req.query.designer) { where.push('w.user_id = ?'); params.push(Number(req.query.designer) || 0); }
@@ -94,7 +106,7 @@ module.exports = function initMarket(ctx) {
   app.get('/api/market/designers', (req, res) => {
     const rows = db.prepare(`SELECT u.id, u.name, d.display_name, d.tagline, d.city, d.avatar,
         (SELECT COUNT(*) FROM designer_works w WHERE w.user_id = u.id AND w.status = 'active') AS works
-      FROM users u JOIN designer_profiles d ON d.user_id = u.id WHERE d.verified = 1 AND ${PREM_SQL} ORDER BY works DESC, u.id DESC LIMIT 60`).all(cutoff());
+      FROM users u JOIN designer_profiles d ON d.user_id = u.id WHERE d.verified = 1 AND ${ACCESS_SQL} ORDER BY works DESC, u.id DESC LIMIT 60`).all(...accessParams());
     res.json({ success: true, designers: rows.map((r) => ({ id: r.id, name: r.display_name || r.name, tagline: r.tagline, city: r.city, avatar: r.avatar ? assetUrl(r.avatar) : '', works: r.works })) });
   });
 
@@ -119,7 +131,7 @@ module.exports = function initMarket(ctx) {
     const pending = !!db.prepare("SELECT 1 FROM orders WHERE user_id = ? AND service_name LIKE 'Designer Premium%' AND status IN ('pending','awaiting_confirmation') AND created_at >= datetime('now','-7 days')").get(u.id);
     let report = null; try { report = p.id_report ? JSON.parse(p.id_report) : null; } catch (e) { /* ignore */ }
     res.json({
-      success: true, name: u.name, premium: isPremium(u), premiumPending: pending, premiumPrice: getNumberSetting('premium_price'), premiumDays: getNumberSetting('premium_days'),
+      success: true, name: u.name, premium: isPremium(u), trial: trialInfo(p), access: hasAccess(u), premiumPending: pending, premiumPrice: getNumberSetting('premium_price'), premiumDays: getNumberSetting('premium_days'),
       verified: !!p.verified, canPost: canPost(u), feePercent: feePercent(), categories: CATEGORIES,
       profile: { display_name: p.display_name || '', bio: p.bio || '', city: p.city || '', tagline: p.tagline || '', whatsapp: p.whatsapp || '', avatar: p.avatar ? assetUrl(p.avatar) : '' },
       verification: { status: p.verified ? 'approved' : (p.id_status || 'none'), note: p.id_note || '', masked: p.id_masked || '', aiSummary: report && report.summary ? report.summary : '' },
@@ -154,8 +166,8 @@ module.exports = function initMarket(ctx) {
     const body = req.body;
     if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ success: false, message: 'No file received.' });
     const fail = (m, code) => res.status(code || 400).json({ success: false, message: m });
-    const needsPremium = ['preview', 'file', 'id_front', 'id_back', 'selfie'].includes(kind);
-    if (needsPremium && !isPremium(u)) return fail('Designer Premium is needed first.', 402);
+    // ID photos are free for everyone. Posting needs Premium or a running free trial.
+    if (['preview', 'file'].includes(kind) && !hasAccess(u)) return fail('Your free trial has ended. Get Designer Premium to keep posting.', 402);
     ensureProfile(u.id);
     if (['preview', 'avatar'].includes(kind)) {
       const t = sniff(body);
@@ -211,7 +223,7 @@ module.exports = function initMarket(ctx) {
 
   app.post('/api/designer/works', requireAuth, (req, res) => {
     const u = req.session.user;
-    if (!canPost(u)) return res.status(403).json({ success: false, message: 'You need active Designer Premium and a verified ID before you can post.' });
+    if (!canPost(u)) return res.status(403).json({ success: false, message: 'Posting needs an approved ID and an active free trial or Designer Premium.' });
     if (db.prepare("SELECT COUNT(*) AS c FROM designer_works WHERE user_id = ? AND status != 'removed'").get(u.id).c >= 100) return res.status(400).json({ success: false, message: 'You have reached 100 works.' });
     const w = readWork(u, req.body || {});
     if (w.error) return res.status(400).json({ success: false, message: w.error });
@@ -332,7 +344,6 @@ module.exports = function initMarket(ctx) {
   const verifyLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 6, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many attempts. Try again later.' } });
   app.post('/api/designer/verify', requireAuth, verifyLimiter, (req, res) => {
     const u = req.session.user;
-    if (!isPremium(u)) return res.status(402).json({ success: false, message: 'Get Designer Premium first, then verify your ID.' });
     if (!(req.body && req.body.consent === true)) return res.status(400).json({ success: false, message: 'Please tick the consent box to continue.' });
     ensureProfile(u.id);
     const p = getProfile(u.id);
@@ -374,7 +385,13 @@ module.exports = function initMarket(ctx) {
     const uid = Number(req.params.uid), approve = !!(req.body && req.body.approve);
     const p = db.prepare('SELECT * FROM designer_profiles WHERE user_id = ?').get(uid);
     if (!p) return res.status(404).json({ success: false, message: 'Not found.' });
-    if (approve) db.prepare("UPDATE designer_profiles SET verified = 1, verify_requested = 0, id_status = 'approved', id_note = '', id_checked_at = ? WHERE user_id = ?").run(nowIso(), uid);
+    if (approve) {
+      db.prepare("UPDATE designer_profiles SET verified = 1, verify_requested = 0, id_status = 'approved', id_note = '', id_checked_at = ? WHERE user_id = ?").run(nowIso(), uid);
+      // One free trial per person: skip it if they already had one, or the same ID number already used a trial on another account.
+      const target = db.prepare('SELECT id, role FROM users WHERE id = ?').get(uid);
+      const usedByIdHolder = p.id_hash && db.prepare('SELECT 1 FROM designer_profiles WHERE id_hash = ? AND user_id != ? AND trial_started_at IS NOT NULL').get(p.id_hash, uid);
+      if (target && !p.trial_started_at && !usedByIdHolder && !isPremium(target)) db.prepare('UPDATE designer_profiles SET trial_started_at = ? WHERE user_id = ?').run(nowIso(), uid);
+    }
     else db.prepare("UPDATE designer_profiles SET verified = 0, verify_requested = 0, id_status = 'rejected', id_note = ?, id_hash = NULL, id_checked_at = ? WHERE user_id = ?").run(clean(req.body && req.body.note, 200) || 'Please upload clearer photos of your ID and a selfie.', nowIso(), uid);
     dropDocs(uid); // data minimisation: the ID photos are deleted as soon as a decision is made
     res.json({ success: true });
@@ -404,7 +421,7 @@ module.exports = function initMarket(ctx) {
     if (!w || !w.verified) return { error: 'That design is not available.', code: 404 };
     if (w.user_id === buyer.id) return { error: 'You cannot buy your own design.', code: 400 };
     const seller = db.prepare('SELECT id, role FROM users WHERE id = ?').get(w.user_id);
-    if (!seller || !isPremium(seller)) return { error: 'This designer is not selling right now.', code: 400 };
+    if (!seller || !hasAccess(seller)) return { error: 'This designer is not selling right now.', code: 400 };
     if (!w.file_name) return { error: 'This design has no file yet.', code: 400 };
     return { work: w, title: `${w.title} (W-${w.id})` };
   }

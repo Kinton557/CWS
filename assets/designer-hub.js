@@ -5,21 +5,31 @@
   var say = function (id, t, cls) { var m = $(id); if (m) { m.className = 'mk-msg' + (cls ? ' ' + cls : ''); m.textContent = t; } };
   var okRe = /^image\//;
 
-  function steps() {
-    var vs = me.verification.status;
-    var s = [['1. Premium', me.premium], ['2. Verify ID', me.verified], ['3. Post and sell', me.canPost]];
-    var firstOpen = s.findIndex(function (x) { return !x[1]; });
-    return '<ul class="mk-steps">' + s.map(function (x, i) { return '<li class="' + (x[1] ? 'done' : (i === firstOpen ? 'now' : '')) + '">' + (x[1] ? '✓ ' : '') + x[0] + '</li>'; }).join('') + '</ul>' +
-      (vs === 'checking' || vs === 'review' || vs === 'ai_passed' || vs === 'ai_flagged' ? '<p class="mk-help">Your ID is being reviewed. This usually takes a short while.</p>' : '');
+  function zigNote(usd) {
+    var Z = window.cwsZig;
+    return Z && Z.rate() && usd > 0 ? '≈ ' + Z.fmt(usd) + ' at the RBZ rate' : '';
   }
 
-  function premiumCard() {
-    if (me.premium) return '<section class="mk-card-box"><h3>Designer Premium <span class="mk-badge">✓ Active</span></h3><p class="mk-help">You can verify your ID and post work. Renew every ' + me.premiumDays + ' days to stay listed.</p></section>';
-    return '<section class="mk-card-box"><h3>Step 1: Get Designer Premium</h3>' +
-      '<p>' + M.money(me.premiumPrice) + ' for ' + me.premiumDays + ' days. Premium lets you verify your ID, show a Verified badge, post your portfolio and sell designs.</p>' +
+  function steps() {
+    var t = me.trial, vs = me.verification.status;
+    var s = [['1. Verify ID (free)', me.verified], ['2. ' + t.days + '-day free trial', t.started || me.premium], ['3. Keep selling with Premium', me.premium]];
+    var firstOpen = s.findIndex(function (x) { return !x[1]; });
+    return '<ul class="mk-steps">' + s.map(function (x, i) { return '<li class="' + (x[1] ? 'done' : (i === firstOpen ? 'now' : '')) + '">' + (x[1] ? '✓ ' : '') + x[0] + '</li>'; }).join('') + '</ul>' +
+      (['checking', 'review', 'ai_passed', 'ai_flagged'].indexOf(vs) >= 0 ? '<p class="mk-help">Your ID is being reviewed. Your free trial starts the moment it is approved.</p>' : '') +
+      (t.active && !me.premium ? '<p class="mk-msg ok">Free trial: ' + t.daysLeft + ' day' + (t.daysLeft === 1 ? '' : 's') + ' left. Everything is unlocked.</p>' : '');
+  }
+
+  function planCard() {
+    var t = me.trial, price = M.money(me.premiumPrice);
+    if (me.premium) return '<section class="mk-card-box"><h3>Designer Premium <span class="mk-badge">✓ Active</span></h3><p class="mk-help">Renew every ' + me.premiumDays + ' days to stay listed.</p></section>';
+    var head, body;
+    if (t.active) { head = 'Free trial: ' + t.daysLeft + ' day' + (t.daysLeft === 1 ? '' : 's') + ' left'; body = 'Everything is unlocked. Pay ' + price + ' before it ends so your designs stay listed.'; }
+    else if (t.started) { head = 'Your free trial has ended'; body = 'Your designs are hidden from buyers. Pay ' + price + ' for ' + me.premiumDays + ' days to list them again. Past buyers can still download what they paid for.'; }
+    else { head = 'Free ' + t.days + '-day trial'; body = 'When your ID is approved you get ' + t.days + ' days of full access to post and sell, free. After that, Designer Premium is ' + price + ' for ' + me.premiumDays + ' days. You can also pay now.'; }
+    return '<section class="mk-card-box"><h3>' + head + '</h3><p>' + body + ' <span class="mk-help">' + zigNote(me.premiumPrice) + '</span></p>' +
       (me.premiumPending ? '<p class="mk-msg ok">You have a Premium payment waiting to be confirmed. Reload this page in a minute.</p>' : '') +
-      '<div class="mk-field" id="premPromptBox"><label for="premPhone">EcoCash number</label><input id="premPhone" inputmode="tel" placeholder="0771234567"><button type="button" class="btn-primary" id="premPay">Pay ' + M.money(me.premiumPrice) + ' with EcoCash</button></div>' +
-      '<div class="mk-field" id="premManualBox" hidden><p class="mk-help">Send ' + M.money(me.premiumPrice) + ' by EcoCash to <strong id="premNum">0774274544</strong>, then enter the reference from the EcoCash message:</p><input id="premRef" maxlength="60" placeholder="EcoCash reference"><button type="button" class="btn-primary" id="premPayManual">I have paid</button></div>' +
+      '<div class="mk-field" id="premPromptBox"><label for="premPhone">EcoCash number</label><input id="premPhone" inputmode="tel" placeholder="0771234567"><button type="button" class="btn-primary" id="premPay">Pay ' + price + ' with EcoCash</button></div>' +
+      '<div class="mk-field" id="premManualBox" hidden><p class="mk-help">Send ' + price + ' by EcoCash to <strong id="premNum">0774274544</strong>, then enter the reference from the EcoCash message:</p><input id="premRef" maxlength="60" placeholder="EcoCash reference"><button type="button" class="btn-primary" id="premPayManual">I have paid</button></div>' +
       '<div class="mk-msg" id="premMsg" aria-live="polite"></div></section>';
   }
 
@@ -38,11 +48,10 @@
   function verifyCard() {
     var v = me.verification, st = v.status;
     if (me.verified) return '<section class="mk-card-box"><h3>ID verification <span class="mk-badge">✓ Verified</span></h3><p class="mk-help">Your Verified badge is showing on your profile and designs.</p></section>';
-    if (!me.premium) return '<section class="mk-card-box"><h3>Step 2: Verify your ID</h3><p class="mk-help">Get Designer Premium first, then verify your ID.</p></section>';
     if (['checking', 'review', 'ai_passed', 'ai_flagged'].indexOf(st) >= 0) {
-      return '<section class="mk-card-box"><h3>Step 2: ID under review</h3><p>' + (st === 'checking' ? 'Checking your documents now…' : 'Your documents were received and are waiting for a final check by our team. We will approve you as soon as they are checked. You can leave this page.') + '</p></section>';
+      return '<section class="mk-card-box"><h3>Step 1: ID under review</h3><p>' + (st === 'checking' ? 'Checking your documents now…' : 'Your documents were received and are waiting for a final check by our team. Your free trial starts as soon as you are approved. You can leave this page.') + '</p></section>';
     }
-    return '<section class="mk-card-box"><h3>Step 2: Verify your ID</h3>' +
+    return '<section class="mk-card-box"><h3>Step 1: Verify your ID (free)</h3>' +
       (st === 'rejected' ? '<p class="mk-msg err">Not approved: ' + esc(v.note) + '</p>' : '') +
       '<p class="mk-help">Buyers trust verified designers. Upload a clear photo of your Zimbabwe national ID (or driver\'s licence or passport) and a selfie. Photos are shrunk on your phone before upload to save data.</p>' +
       '<form id="verForm"><div class="mk-field"><label for="vFront">ID front (photo of the card, not a screenshot)</label><input id="vFront" type="file" accept="image/*" required></div>' +
@@ -53,7 +62,8 @@
   }
 
   function worksCard() {
-    if (!me.canPost) return '<section class="mk-card-box"><h3>Step 3: Post and sell</h3><p class="mk-help">Finish steps 1 and 2 to unlock posting your portfolio and selling designs.</p></section>';
+    if (!me.verified) return '<section class="mk-card-box"><h3>Post and sell</h3><p class="mk-help">Verify your ID first. It is free, and your ' + me.trial.days + '-day free trial starts when you are approved.</p></section>';
+    if (!me.canPost) return '<section class="mk-card-box"><h3>Post and sell</h3><p class="mk-help">Your free trial has ended. Get Designer Premium above to post and sell again.</p></section>';
     return '<section class="mk-card-box"><h3>Post a design</h3><form id="workForm">' +
       '<div class="mk-field"><label for="wTitle">Title</label><input id="wTitle" maxlength="100" required></div>' +
       '<div class="mk-two"><div class="mk-field"><label for="wCat">Category</label><select id="wCat">' + me.categories.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
@@ -78,7 +88,7 @@
   function render() {
     hub.innerHTML = '<section class="mk-card-box"><h3>Hi ' + esc(me.profile.display_name || me.name) + '</h3><p class="mk-help">Sell your designs to buyers across Zimbabwe on CreativeConnect.</p>' + steps() +
       (me.verified ? '<p style="margin-top:10px"><a class="mk-link" href="designers.html">View the marketplace</a></p>' : '') + '</section>' +
-      premiumCard() + verifyCard() + worksCard() + profileCard() + earningsCard();
+      verifyCard() + planCard() + worksCard() + profileCard() + earningsCard();
     bind();
     if (me.canPost) { loadWorks(); $('feeHelp').textContent = 'You receive ' + (100 - me.feePercent) + '% of the price. CWS keeps ' + me.feePercent + '%.'; }
     loadSales();
@@ -106,7 +116,7 @@
 
   function reload() {
     return M.api('GET', '/api/designer/me').then(function (d) {
-      if (d._status === 401) { hub.innerHTML = '<section class="mk-card-box"><h3>Become a CreativeConnect designer</h3><p>Sign in or create a free account to start. Then get Premium, verify your ID, and sell your designs. CWS keeps a small share of each sale.</p><div class="mk-actions"><a class="btn-primary" id="goLogin" href="login.html?next=designer-hub.html">Sign in</a><a class="btn-secondary" href="signup.html">Create account</a></div></section>'; $('goLogin').onclick = function () { try { localStorage.setItem('cws_next', 'designer-hub.html'); } catch (e) { /* ignore */ } }; return; }
+      if (d._status === 401) { hub.innerHTML = '<section class="mk-card-box"><h3>Become a CreativeConnect designer</h3><p>Sign in or create a free account. Verify your ID, get 3 days free with everything unlocked, then keep selling with Premium. CWS keeps a small share of each sale.</p><div class="mk-actions"><a class="btn-primary" id="goLogin" href="login.html?next=designer-hub.html">Sign in</a><a class="btn-secondary" href="signup.html">Create account</a></div></section>'; $('goLogin').onclick = function () { try { localStorage.setItem('cws_next', 'designer-hub.html'); } catch (e) { /* ignore */ } }; return; }
       if (!d.success) { hub.innerHTML = '<p class="mk-empty">Could not load. Check your connection and refresh.</p>'; return; }
       me = d; render();
     }).catch(function () { hub.innerHTML = '<p class="mk-empty">Could not reach the server. Check your connection and refresh.</p>'; });
@@ -147,6 +157,7 @@
     };
     if ($('workForm')) {
       $('wSale').onchange = function () { $('saleBox').hidden = !this.checked; };
+      $('wPrice').oninput = function () { $('zigHelp').textContent = zigNote(Number(this.value)); };
       $('workForm').onsubmit = function (e) {
         e.preventDefault(); var go = $('wGo'); go.disabled = true; say('workMsg', 'Uploading…');
         var sale = $('wSale').checked, prevF = $('wPrev').files[0], fileF = $('wFile').files[0];
